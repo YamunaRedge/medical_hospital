@@ -1,0 +1,31 @@
+node_modules/
+dist/
+.turbo/
+.next/
+.next-staging/
+.next-old/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+packages/sdk/openapi.json.tmp
+.DS_Store
+Thumbs.db
+
+# Integration test logs and the per-run secrets list used by the log grep (local only)
+.test-artifacts/
+apps/api/.demo/
+
+# Playwright and Next build output
+test-results/
+playwright-report/
+e2e-results.json
+*.tsbuildinfo
+next-env.d.ts
+apps/web-hospital/e2e/.demo-reports.json
+apps/api/nmh_uploads/
+# Saved admin e2e sessions (cookies)
+apps/portal-admin/e2e/.auth/
+
+*.lnk

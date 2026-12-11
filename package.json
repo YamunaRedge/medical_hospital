@@ -1,0 +1,44 @@
+{
+  "name": "nmh",
+  "private": true,
+  "description": "Narayana Hospital + Medical College platform (monorepo)",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "pnpm run dev:local",
+    "dev:local:api": "pnpm --filter @nmh/api run dev:local",
+    "dev:local:hospital": "pnpm --filter @nmh/web-hospital run dev:local",
+    "dev:local:web": "pnpm run dev:local:hospital",
+    "dev:local:admin": "pnpm --filter @nmh/portal-admin run dev:local",
+    "dev:local": "pnpm --recursive --parallel --stream --filter @nmh/api --filter @nmh/web-hospital --filter @nmh/portal-admin run dev:local",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:integration": "turbo run test:integration --concurrency=1",
+    "secrets:scan": "secretlint \"**/*\"",
+    "db:generate": "pnpm --filter @nmh/db run generate",
+    "db:migrate": "pnpm --filter @nmh/db run migrate:deploy",
+    "db:reset": "pnpm --filter @nmh/db run migrate:reset",
+    "db:status": "pnpm --filter @nmh/db run migrate:status",
+    "sdk:generate": "pnpm --filter @nmh/api run openapi:emit && pnpm --filter @nmh/sdk run generate",
+    "db:seed": "pnpm --filter @nmh/db run seed",
+    "db:seed:pages": "pnpm --filter @nmh/db run seed:pages",
+    "db:seed:photos": "pnpm --filter @nmh/db run seed:photos",
+    "db:seed:staff": "pnpm --filter @nmh/db run seed:staff",
+    "db:purge-mock": "pnpm --filter @nmh/db run purge-mock"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.5",
+    "@secretlint/secretlint-rule-preset-recommend": "10.2.2",
+    "@types/node": "22.20.5",
+    "eslint": "9.39.5",
+    "globals": "16.5.0",
+    "secretlint": "10.2.2",
+    "turbo": "2.11.10",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.1"
+  }
+}

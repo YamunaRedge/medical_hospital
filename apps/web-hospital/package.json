@@ -1,0 +1,39 @@
+{
+  "name": "@nmh/web-hospital",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "dev:local": "pnpm run dev",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@nmh/sdk": "workspace:*",
+    "@nmh/ui": "workspace:*",
+    "lucide-react": "1.68.0",
+    "next": "16.4.5",
+    "next-intl": "4.14.9",
+    "qrcode": "1.5.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "sonner": "2.0.8"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.64.1",
+    "@tailwindcss/postcss": "4.3.4",
+    "@types/node": "22.20.5",
+    "@types/qrcode": "1.5.6",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "daisyui": "5.7.50",
+    "tailwindcss": "4.3.4",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}

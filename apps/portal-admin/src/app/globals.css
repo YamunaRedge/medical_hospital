@@ -1,0 +1,177 @@
+/* MUI styles sit in their own cascade layer, below Tailwind utilities, so utilities can override them. */
+@layer theme, base, mui, components, utilities;
+@import "tailwindcss";
+
+/* Admin glass tokens: CSS mirror of src/admin/theme.ts (light theme only, no dark mode). */
+@theme {
+  --color-navy: #023f75;
+  --color-navy-deep: #0a2540;
+  --color-navy-mid: #0d3a66;
+  --color-red: #c31121;
+  --color-red-bright: #e5362f;
+  --color-accent: #ffb9a0;
+  --color-ink: #0a2540;
+  --color-muted: #4a5d75;
+  --color-line: rgba(2, 63, 117, 0.08);
+  --font-sans: var(--font-roboto), Roboto, system-ui, sans-serif;
+  --font-accent: var(--font-instrument), "Instrument Serif", Georgia, serif;
+  --font-telugu: var(--font-noto-telugu), "Noto Sans Telugu", var(--font-roboto), sans-serif;
+  --radius-panel: 26px;
+  --radius-hero: 28px;
+}
+
+:root {
+  --glass-bg: linear-gradient(160deg, rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.42));
+  --glass-blur: blur(22px) saturate(1.4);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.85);
+  --glass-shadow: 0 10px 30px rgba(2, 63, 117, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --glass-fallback: rgba(255, 255, 255, 0.92);
+  --sidebar-bg: linear-gradient(180deg, rgba(9, 34, 60, 0.9), rgba(2, 63, 117, 0.82) 62%, rgba(150, 40, 40, 0.7));
+  color-scheme: light;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+body {
+  margin: 0;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  background: linear-gradient(135deg, #d9eef0 0%, #e6eef8 45%, #fbeee5 100%) fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Three large blurred glows, fixed behind everything (the page background, not "panels"). */
+.admin-glows {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.admin-glows > span {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+}
+.admin-glows .teal {
+  width: 46vw;
+  height: 46vw;
+  left: -12vw;
+  top: -14vw;
+  background: rgba(63, 170, 190, 0.45);
+}
+.admin-glows .peach {
+  width: 42vw;
+  height: 42vw;
+  right: -10vw;
+  top: -12vw;
+  background: rgba(255, 190, 160, 0.55);
+}
+.admin-glows .blue {
+  width: 60vw;
+  height: 36vw;
+  left: 20vw;
+  bottom: -18vw;
+  background: rgba(90, 140, 220, 0.32);
+}
+
+/* Glass surface (GlassPanel, top bar). */
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+.glass-lift {
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.glass-lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 36px rgba(2, 63, 117, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* Fallback: glass becomes solid white when blur is unsupported, reduced transparency is asked for,
+   or the screen is narrower than 768 px (blur is costly on phones). */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--glass-fallback);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: var(--glass-fallback);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .sidebar-rail {
+    background: #0a2540 !important;
+  }
+}
+@media (max-width: 767px) {
+  .glass {
+    background: var(--glass-fallback);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glass-lift,
+  .glass-lift:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Solid surface for dense data. */
+.solid {
+  background: #fff;
+  border: 1px solid rgba(2, 63, 117, 0.08);
+}
+
+/* The spec's rail gradient, laid over solid deep navy so the light glows never show through:
+   white text keeps 4.5:1 or better down to the red-brown bottom (gate review, 2026-11-16).
+   Opaque, so no backdrop blur is needed (and none counts against the blur budget). */
+.sidebar-rail {
+  background: var(--sidebar-bg), #0a2540;
+}
+
+/* Visible keyboard focus everywhere. */
+:focus-visible {
+  outline: 2px solid #023f75;
+  outline-offset: 2px;
+}
+.on-dark :focus-visible,
+.on-dark:focus-visible {
+  outline-color: #ffffff;
+}
+
+/* Rich text editor content. */
+.rte-content {
+  min-height: 160px;
+  outline: none;
+}
+.rte-content p {
+  margin: 0 0 0.6em;
+}
+.rte-content h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0.8em 0 0.4em;
+}
+.rte-content ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.rte-content ol {
+  list-style: decimal;
+  padding-left: 1.4em;
+}
+.rte-content a {
+  color: #023f75;
+  text-decoration: underline;
+}

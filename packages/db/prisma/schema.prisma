@@ -1,0 +1,3099 @@
+// Narayana platform: one database for every app (BUILD_PROMPT 4.2).
+// Conventions (enforced by src/schema-rules.test.ts):
+//  - money is Int paise, field names end in "Paise"
+//  - public text comes in Te/En pairs
+//  - every foreign-key column is covered by an index
+//  - seedable tables carry `mock Boolean` so MOCK rows can be purged before launch
+//  - DateTime values are stored in UTC
+//  - encrypted fields end in "Enc" (AES-256-GCM, base64, with keyId)
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [pg_trgm, btree_gist]
+}
+
+// Least-privilege access (raw migration + docker/postgres/init):
+//  nmh_app_role     DML on every table, but INSERT/SELECT only on AuditLog (the API logs in as nmh_app)
+//  nmh_maintenance  MOCK purge and DPDP pseudonymisation of audit rows (jobs log in as nmh_jobs)
+//  migrations run as the schema owner (MIGRATION_DATABASE_URL)
+
+enum Portal {
+  web_hospital
+  web_college
+  portal_patient
+  portal_reception
+  portal_doctor
+  portal_lab
+  portal_pharmacy
+  portal_billing
+  portal_referrer
+  portal_admin
+}
+
+enum EmploymentType {
+  full_time
+  part_time
+  contract
+  internship
+}
+
+enum MedicineForm {
+  tablet
+  capsule
+  syrup
+  suspension
+  injection
+  ointment
+  cream
+  gel
+  drops
+  inhaler
+  powder
+  sachet
+  solution
+  device
+  other
+}
+
+enum Urgency {
+  routine
+  urgent
+  emergency
+}
+
+// ───────────────────────────── shared enums ─────────────────────────────
+
+enum Locale {
+  te
+  en
+}
+
+enum Gender {
+  male
+  female
+  other
+  unspecified
+}
+
+enum PublishStatus {
+  draft
+  published
+  archived
+}
+
+enum Channel {
+  whatsapp
+  sms
+  email
+  push
+  web
+  portal
+  counter
+  phone
+  qr
+}
+
+// ───────────────────────────── 1. identity ─────────────────────────────
+
+enum UserStatus {
+  active
+  disabled
+}
+
+model User {
+  id               String     @id @default(cuid())
+  email            String?    @unique
+  username         String?    @unique
+  /// Patient login identity (mobile OTP), normalised 10 digits. A patient account exists before any Patient record does.
+  mobile           String?  @unique
+  passwordHash     String?
+  displayName      String
+  status           UserStatus @default(active)
+  failedLoginCount Int        @default(0)
+  lockedUntil      DateTime?
+  lastLoginAt      DateTime?
+  preferredLocale  Locale     @default(te)
+  patientId        String?    @unique
+  doctorId         String?    @unique
+  referrerId       String?    @unique
+  mock             Boolean    @default(false)
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  patient          Patient?           @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  doctor           Doctor?            @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  referrer         Referrer?          @relation(fields: [referrerId], references: [id], onDelete: SetNull)
+  roles            UserRole[]
+  sessions         Session[]
+  loginAttempts    LoginAttempt[]
+  totp             TotpSecret?
+  exchangeCodes    AuthExchangeCode[]
+  files            FileObject[]
+  carts            Cart[]
+  notificationPrefs NotificationPreference[]
+
+  // staff actions (users are disabled, never deleted, so these are Restrict)
+  rolesGranted          UserRole[]              @relation("UserRoleGrantedBy")
+  dataRequestsResolved  DataRequest[]           @relation("DataRequestResolvedBy")
+  leavesCreated         DoctorLeave[]           @relation("DoctorLeaveCreatedBy")
+  versionsCreated       ContentVersion[]        @relation("ContentVersionCreatedBy")
+  versionsPublished     ContentVersion[]        @relation("ContentVersionPublishedBy")
+  appointmentsCreated   Appointment[]           @relation("AppointmentCreatedBy")
+  notesAuthored         ConsultationNote[]      @relation("NoteAuthor")
+  ordersPlaced          Order[]                 @relation("OrderOrderedBy")
+  samplesCollected      Sample[]                @relation("SampleCollectedBy")
+  resultsEntered        LabResult[]             @relation("ResultEnteredBy")
+  resultsVerified       LabResult[]             @relation("ResultVerifiedBy")
+  reportsVerified       LabReport[]             @relation("ReportVerifiedBy")
+  reportsReleased       LabReport[]             @relation("ReportReleasedBy")
+  consumableMovements   LabConsumableMovement[] @relation("ConsumableMovementActor")
+  stockMovements        StockMovement[]         @relation("StockMovementActor")
+  pharmacyVerified      PharmacyOrder[]         @relation("PharmacyOrderVerifiedBy")
+  substitutionsApproved Substitution[]          @relation("SubstitutionApprovedBy")
+  paymentsReceived      Payment[]               @relation("PaymentReceivedBy")
+  refundsCreated        Refund[]                @relation("RefundCreatedBy")
+  cashCloses            DailyCashClose[]        @relation("CashCloseClosedBy")
+  complaintsAssigned    Complaint[]             @relation("ComplaintAssignedTo")
+  bloodStockUpdated     BloodStock[]            @relation("BloodStockUpdatedBy")
+  settingsUpdated       Setting[]               @relation("SettingUpdatedBy")
+  flagsUpdated          FeatureFlag[]           @relation("FeatureFlagUpdatedBy")
+  deadLettersResolved   DeadLetter[]            @relation("DeadLetterResolvedBy")
+  callbacksHandled      CallbackRequest[]       @relation("CallbackHandledBy")
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  key         String           @unique // patient, reception, doctor, lab, pharmacist, billing, referrer, content_editor, admin, super_admin
+  nameEn      String
+  nameTe      String
+  createdAt   DateTime         @default(now())
+  users       UserRole[]
+  permissions RolePermission[]
+}
+
+model Permission {
+  id          String           @id @default(cuid())
+  key         String           @unique // e.g. appointment.read, labreport.release, price.edit
+  description String
+  roles       RolePermission[]
+}
+
+model UserRole {
+  userId      String
+  roleId      String
+  grantedAt   DateTime @default(now())
+  grantedById String?
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  grantedBy   User?    @relation("UserRoleGrantedBy", fields: [grantedById], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@index([roleId])
+  @@index([grantedById])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@index([permissionId])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  portal           Portal
+  refreshTokenHash String    @unique
+  rotatedFromId    String?   @unique
+  /// Every session descended from one sign-in (refresh rotation and SSO) shares this id; reuse detection revokes the family.
+  familyId         String?
+  userAgent        String?
+  ip               String?
+  deviceLabel      String?
+  createdAt        DateTime  @default(now())
+  lastSeenAt       DateTime  @default(now())
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  revokeReason     String?
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rotatedFrom Session? @relation("SessionRotation", fields: [rotatedFromId], references: [id], onDelete: SetNull)
+  rotatedTo   Session? @relation("SessionRotation")
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@index([familyId])
+}
+
+model LoginAttempt {
+  id         String   @id @default(cuid())
+  identifier String // email/username/mobile as typed, normalised
+  userId     String?
+  ip         String?
+  success    Boolean
+  reason     String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([identifier, createdAt])
+  @@index([userId])
+  @@index([ip, createdAt])
+}
+
+enum OtpPurpose {
+  login
+  report_access
+  data_request
+}
+
+model PatientOtp {
+  id         String    @id @default(cuid())
+  mobile     String
+  codeHash   String // never the code itself
+  purpose    OtpPurpose @default(login)
+  attempts   Int       @default(0)
+  expiresAt  DateTime
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  @@index([mobile, createdAt])
+  @@index([expiresAt])
+}
+
+model TotpSecret {
+  userId       String    @id
+  secretEnc    String
+  keyId        String
+  enabledAt    DateTime?
+  lastUsedStep BigInt?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AuthExchangeCode {
+  id           String    @id @default(cuid())
+  codeHash     String    @unique
+  userId       String
+  targetPortal Portal
+  /// The session that asked for the code: the exchanged session joins its family and keeps its absolute expiry.
+  sourceSessionId String?
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sourceSessionId])
+}
+
+// ───────────────────────────── 20. files ─────────────────────────────
+
+enum AvStatus {
+  pending
+  clean
+  infected
+  not_scanned
+}
+
+enum FilePurpose {
+  media
+  prescription
+  lab_report
+  resume
+  application_document
+  receipt
+  notice
+  export
+}
+
+model FileObject {
+  id          String      @id @default(cuid())
+  bucket      String
+  key         String
+  mime        String
+  originalName String?   // as uploaded, for downloads (never used as the object key)
+  sizeBytes   Int
+  sha256      String?
+  purpose     FilePurpose
+  avStatus    AvStatus    @default(pending)
+  encrypted   Boolean     @default(false)
+  ownerUserId String?
+  mock        Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  uploadedAt   DateTime? // set by /files/:id/complete after size, MIME sniff, hash and AV checks pass
+  deletedAt   DateTime?
+
+  owner              User?                 @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+  mediaAsset         MediaAsset?
+  labReports         LabReport[]
+  prescriptions      Prescription[]
+  pharmacyOrders     PharmacyOrder[]
+  carts              Cart[]
+  jobApplications    JobApplication[]
+  labOrderSlips   LabOrder[]            @relation("LabOrderRxFile")
+  applicationDocs    ApplicationDocument[]
+  receipts           Receipt[]
+  notices            Notice[]
+
+  @@unique([bucket, key])
+  @@index([ownerUserId])
+  @@index([purpose, createdAt])
+}
+
+// ───────────────────────────── idempotency ─────────────────────────────
+
+model IdempotencyRecord {
+  id           String   @id @default(cuid())
+  key          String
+  route        String
+  actorKey     String // user id or anonymous session key
+  requestHash  String
+  statusCode   Int?
+  responseBody Json?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@unique([key, route, actorKey])
+  @@index([expiresAt])
+}
+
+// ───────────────────────────── 2. patients ─────────────────────────────
+
+enum FamilyRelation {
+  self
+  spouse
+  child
+  parent
+  sibling
+  other
+}
+
+enum ConsentPurpose {
+  treatment
+  communication_whatsapp
+  communication_sms
+  marketing
+  referral_status_sharing
+  testimonial
+  photo
+  research
+  data_processing
+}
+
+enum DataRequestType {
+  export
+  correct
+  delete
+}
+
+enum DataRequestStatus {
+  received
+  in_progress
+  completed
+  rejected
+}
+
+model Patient {
+  id               String    @id @default(cuid())
+  uhid             String    @unique
+  name             String
+  nameTe           String?
+  dob              DateTime? @db.Date
+  ageYears         Int?
+  gender           Gender    @default(unspecified)
+  mobile           String? // required unless erased (CHECK in raw migration)
+  altMobile        String?
+  email            String?
+  addressLine      String?
+  villageTown      String?
+  district         String?
+  pincode          String?   @db.VarChar(6)
+  aadhaarLast4     String?   @db.Char(4)
+  aadhaarConsentAt DateTime?
+  preferredLocale  Locale    @default(te)
+  mergedIntoId     String?
+  erasedAt         DateTime? // DPDP erasure: personal fields pseudonymised, row kept for ledgers
+  mock             Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  mergedInto        Patient?            @relation("PatientMerge", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  mergedFrom        Patient[]           @relation("PatientMerge")
+  user              User?
+  schemeCards       PatientSchemeCard[]
+  familyOwned       FamilyLink[]        @relation("FamilyOwner")
+  familyMemberOf    FamilyLink[]        @relation("FamilyMember")
+  consents          Consent[]
+  dataRequests      DataRequest[]
+  appointments      Appointment[]
+  waitlist          Waitlist[]
+  queueTokens       QueueToken[]
+  visits            Visit[]
+  clinicalOrders    Order[]
+  prescriptions     Prescription[]
+  followUps         FollowUp[]
+  labOrders         LabOrder[]
+  pharmacyOrders    PharmacyOrder[]
+  bills             Bill[]
+  claims            SchemeClaim[]
+  storeOrders       StoreOrder[]
+  cartItems         CartItem[]
+  ambulanceRequests AmbulanceRequest[]
+  referrals         Referral[]
+  feedback          Feedback[]
+  campRegistrations CampRegistration[]
+  messages          Message[]
+  notificationPrefs NotificationPreference[]
+
+  @@index([mobile])
+  @@index([mobile, name, dob])
+  @@index([mergedIntoId])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Patient_name_trgm_idx")
+}
+
+model PatientSchemeCard {
+  id         String    @id @default(cuid())
+  patientId  String
+  schemeId   String?
+  insurerId  String?
+  cardRef    String // card / policy number as printed
+  holderName String?
+  validTo    DateTime? @db.Date
+  mock       Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+
+  patient Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  scheme  Scheme?  @relation(fields: [schemeId], references: [id], onDelete: SetNull)
+  insurer Insurer? @relation(fields: [insurerId], references: [id], onDelete: SetNull)
+
+  @@index([patientId])
+  @@index([schemeId])
+  @@index([insurerId])
+}
+
+model FamilyLink {
+  id              String         @id @default(cuid())
+  ownerPatientId  String
+  memberPatientId String
+  relation        FamilyRelation
+  createdAt       DateTime       @default(now())
+  mock            Boolean        @default(false)
+
+  owner  Patient @relation("FamilyOwner", fields: [ownerPatientId], references: [id], onDelete: Cascade)
+  member Patient @relation("FamilyMember", fields: [memberPatientId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerPatientId, memberPatientId])
+  @@index([memberPatientId])
+}
+
+model Consent {
+  id          String         @id @default(cuid())
+  patientId   String
+  purpose     ConsentPurpose
+  textVersion String // version id of the notice text shown
+  locale      Locale
+  channel     Channel
+  givenAt     DateTime       @default(now())
+  withdrawnAt DateTime?
+  /// TRUE while in force, NULL once withdrawn: one active consent per patient and purpose.
+  active      Boolean?       @default(true)
+  ip          String?
+  mock        Boolean        @default(false)
+
+  // Consent is evidence (DPDP): it is never deleted with the patient.
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@unique([patientId, purpose, active])
+}
+
+model DataRequest {
+  id           String            @id @default(cuid())
+  refCode      String            @unique
+  patientId    String
+  type         DataRequestType
+  status       DataRequestStatus @default(received)
+  details      String?
+  resolution   String?
+  resolvedById String?
+  resolvedAt   DateTime?
+  dueAt        DateTime
+  createdAt    DateTime          @default(now())
+  mock         Boolean           @default(false)
+
+  patient    Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  resolvedBy User?   @relation("DataRequestResolvedBy", fields: [resolvedById], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([status, dueAt])
+  @@index([resolvedById])
+}
+
+// ───────────────────────────── 3. catalog ─────────────────────────────
+
+model MediaAsset {
+  id        String   @id @default(cuid())
+  fileId    String   @unique
+  altTe     String
+  altEn     String
+  focalX    Float    @default(0.5)
+  focalY    Float    @default(0.5)
+  width     Int
+  height    Int
+  variants  Json? // { "webp-640": key, ... } produced by the media worker
+  category  String?
+  mock      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  file             FileObject       @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  departments      Department[]
+  doctors          Doctor[]
+  services         Service[]
+  packages         Package[]
+  schemes          Scheme[]
+  insurers         Insurer[]
+  banners          Banner[]
+  galleryItems     GalleryItem[]
+  camps            Camp[]
+  testimonials     Testimonial[]
+  accreditations   Accreditation[]
+  faculty          Faculty[]
+  collegeEvents    Event[]
+  courses          Course[]
+  collegeDepts     CollegeDepartment[]
+}
+
+model Department {
+  id             String        @id @default(cuid())
+  slug           String        @unique
+  nameTe         String
+  nameEn         String
+  summaryTe      String
+  summaryEn      String
+  overviewTe     String?       @db.Text
+  overviewEn     String?       @db.Text
+  conditions     Json? // [{te,en}]
+  technology     Json? // [{te,en,mediaId?}]
+  categoryKey    String // filter group, e.g. "medical", "surgical", "diagnostic"
+  iconKey        String?
+  opdPhone       String?
+  heroMediaId    String?
+  hodDoctorId    String?
+  featured       Boolean       @default(false)
+  sortOrder      Int           @default(0)
+  status         PublishStatus @default(draft)
+  publishedAt    DateTime?
+  mock           Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  heroMedia     MediaAsset?          @relation(fields: [heroMediaId], references: [id], onDelete: SetNull)
+  hod           Doctor?              @relation("DepartmentHod", fields: [hodDoctorId], references: [id], onDelete: SetNull)
+  doctors       DoctorDepartment[]
+  schedules     DoctorSchedule[]
+  services      Service[]
+  packages      PackageDepartment[]
+  faqs          Faq[]
+  appointments  Appointment[]
+  waitlist      Waitlist[]
+  queueTokens   QueueToken[]
+  queueStats    QueueStat[]
+  visits        Visit[]
+  referrals     Referral[]
+  feedback      Feedback[]
+  complaints    Complaint[]
+  testimonials  Testimonial[]
+
+  @@index([status, sortOrder])
+  @@index([heroMediaId])
+  @@index([hodDoctorId])
+  @@index([nameEn(ops: raw("gin_trgm_ops"))], type: Gin, map: "Department_nameEn_trgm_idx")
+  @@index([nameTe(ops: raw("gin_trgm_ops"))], type: Gin, map: "Department_nameTe_trgm_idx")
+}
+
+model Doctor {
+  id                  String        @id @default(cuid())
+  slug                String        @unique
+  nameTe              String
+  nameEn              String
+  designationTe       String?
+  designationEn       String?
+  gender              Gender        @default(unspecified)
+  qualificationsTe    String
+  qualificationsEn    String
+  registrationNo      String? // shown in a sample format while MOCK
+  registrationCouncilTe String?
+  registrationCouncilEn String?
+  experienceYears     Int           @default(0)
+  languages           String[] // ISO codes: te, en, hi, ta
+  aboutTe             String?       @db.Text
+  aboutEn             String?       @db.Text
+  expertise           Json? // [{te,en}]
+  procedures          Json? // [{te,en}]
+  education           Json? // [{te,en,year}]
+  consultationFeePaise Int          @default(0)
+  photoMediaId        String?
+  featured            Boolean       @default(false)
+  sortOrder           Int           @default(0)
+  status              PublishStatus @default(draft)
+  publishedAt         DateTime?
+  mock                Boolean       @default(false)
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  photo          MediaAsset?        @relation(fields: [photoMediaId], references: [id], onDelete: SetNull)
+  user           User?
+  hodOf          Department[]       @relation("DepartmentHod")
+  departments    DoctorDepartment[]
+  schedules      DoctorSchedule[]
+  leaves         DoctorLeave[]
+  services       ServiceDoctor[]
+  faqs           Faq[]
+  appointments   Appointment[]
+  waitlist       Waitlist[]
+  queueTokens    QueueToken[]
+  visits         Visit[]
+  prescriptions  Prescription[]
+
+  @@index([status, sortOrder])
+  @@index([photoMediaId])
+  @@index([nameEn(ops: raw("gin_trgm_ops"))], type: Gin, map: "Doctor_nameEn_trgm_idx")
+  @@index([nameTe(ops: raw("gin_trgm_ops"))], type: Gin, map: "Doctor_nameTe_trgm_idx")
+}
+
+model DoctorDepartment {
+  doctorId     String
+  departmentId String
+  /// TRUE for the doctor's primary department, NULL otherwise: at most one primary per doctor.
+  isPrimary    Boolean?
+
+  doctor     Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([doctorId, departmentId])
+  @@unique([doctorId, isPrimary])
+  @@index([departmentId])
+}
+
+model DoctorSchedule {
+  id           String    @id @default(cuid())
+  doctorId     String
+  departmentId String
+  weekday      Int // 0 = Sunday ... 6 = Saturday (Asia/Kolkata)
+  startMinute  Int // minutes after local midnight
+  endMinute    Int
+  room         String
+  floorTe      String
+  floorEn      String
+  slotMinutes  Int       @default(10)
+  maxTokens    Int       @default(40)
+  validFrom    DateTime? @db.Date
+  validTo      DateTime? @db.Date
+  mock         Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  doctor     Doctor     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@index([doctorId, weekday])
+  @@index([departmentId, weekday])
+}
+
+model DoctorLeave {
+  id          String   @id @default(cuid())
+  doctorId    String
+  startsAt    DateTime
+  endsAt      DateTime
+  reasonTe    String?
+  reasonEn    String?
+  createdById String?
+  mock        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  doctor    Doctor @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation("DoctorLeaveCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([doctorId, startsAt])
+  @@index([createdById])
+}
+
+model Holiday {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  nameTe    String
+  nameEn    String
+  emergencyOnly Boolean @default(true)
+  mock      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model ServiceCategory {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  nameTe    String
+  nameEn    String
+  iconKey   String?
+  sortOrder Int       @default(0)
+  mock      Boolean   @default(false)
+  services  Service[]
+}
+
+model Service {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  categoryId       String
+  departmentId     String?
+  nameTe           String
+  nameEn           String
+  summaryTe        String
+  summaryEn        String
+  whoNeedsTe       String?       @db.Text
+  whoNeedsEn       String?       @db.Text
+  howDoneTe        String?       @db.Text
+  howDoneEn        String?       @db.Text
+  preparationTe    String?       @db.Text
+  preparationEn    String?       @db.Text
+  aftercareTe      String?       @db.Text
+  aftercareEn      String?       @db.Text
+  stayTe           String?
+  stayEn           String?
+  schemeCoverageTe String?
+  schemeCoverageEn String?
+  priceMinPaise    Int?
+  priceMaxPaise    Int?
+  procedureChips   Json? // [{te,en}] for the three-panel section
+  heroMediaId      String?
+  featured         Boolean       @default(false)
+  sortOrder        Int           @default(0)
+  status           PublishStatus @default(draft)
+  publishedAt      DateTime?
+  mock             Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  category     ServiceCategory  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  department   Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  heroMedia    MediaAsset?      @relation(fields: [heroMediaId], references: [id], onDelete: SetNull)
+  doctors      ServiceDoctor[]
+  relatedTests ServiceLabTest[]
+  faqs         Faq[]
+  callbacks    CallbackRequest[]
+
+  @@index([categoryId, sortOrder])
+  @@index([departmentId])
+  @@index([heroMediaId])
+  @@index([status])
+  @@index([nameEn(ops: raw("gin_trgm_ops"))], type: Gin, map: "Service_nameEn_trgm_idx")
+  @@index([nameTe(ops: raw("gin_trgm_ops"))], type: Gin, map: "Service_nameTe_trgm_idx")
+}
+
+model ServiceDoctor {
+  serviceId String
+  doctorId  String
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  doctor    Doctor  @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, doctorId])
+  @@index([doctorId])
+}
+
+model ServiceLabTest {
+  serviceId String
+  labTestId String
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  labTest   LabTest @relation(fields: [labTestId], references: [id], onDelete: Cascade)
+
+  @@id([serviceId, labTestId])
+  @@index([labTestId])
+}
+
+model Package {
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  nameTe       String
+  nameEn       String
+  purposeKey   String // filter: heart, diabetes, women, senior, ...
+  summaryTe    String
+  summaryEn    String
+  whoForTe     String?
+  whoForEn     String?
+  stepsTe      String?       @db.Text
+  stepsEn      String?       @db.Text
+  pricePaise   Int
+  mrpPaise     Int?
+  fastingHours Int?
+  reportHours  Int?
+  heroMediaId  String?
+  featured     Boolean       @default(false)
+  sortOrder    Int           @default(0)
+  status       PublishStatus @default(draft)
+  publishedAt  DateTime?
+  mock         Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  heroMedia      MediaAsset?         @relation(fields: [heroMediaId], references: [id], onDelete: SetNull)
+  items          PackageItem[]
+  departments    PackageDepartment[]
+  labOrderItems  LabOrderItem[]
+  cartItems      CartItem[]
+
+  @@index([purposeKey, sortOrder])
+  @@index([heroMediaId])
+  @@index([status])
+}
+
+model PackageItem {
+  id        String  @id @default(cuid())
+  packageId String
+  labTestId String?
+  groupTe   String
+  groupEn   String
+  labelTe   String? // free-text item (e.g. "Doctor consultation") when not a lab test
+  labelEn   String?
+  sortOrder Int     @default(0)
+
+  package Package  @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  labTest LabTest? @relation(fields: [labTestId], references: [id], onDelete: Restrict)
+
+  @@index([packageId, sortOrder])
+  @@index([labTestId])
+}
+
+model PackageDepartment {
+  packageId    String
+  departmentId String
+  package      Package    @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@id([packageId, departmentId])
+  @@index([departmentId])
+}
+
+model LabCategory {
+  id        String    @id @default(cuid())
+  slug      String    @unique
+  nameTe    String
+  nameEn    String
+  sortOrder Int       @default(0)
+  mock      Boolean   @default(false)
+  tests     LabTest[]
+}
+
+model LabTest {
+  id              String        @id @default(cuid())
+  code            String        @unique
+  slug            String        @unique
+  categoryId      String
+  nameTe          String
+  nameEn          String
+  synonyms        String[]
+  sampleTypeTe    String
+  sampleTypeEn    String
+  preparationTe   String?
+  preparationEn   String?
+  fastingHours    Int?
+  turnaroundHours Int
+  pricePaise      Int
+  status          PublishStatus @default(draft)
+  publishedAt     DateTime?
+  mock            Boolean       @default(false)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  category      LabCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  packageItems  PackageItem[]
+  services      ServiceLabTest[]
+  labOrderItems LabOrderItem[]
+  cartItems     CartItem[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([nameEn(ops: raw("gin_trgm_ops"))], type: Gin, map: "LabTest_nameEn_trgm_idx")
+  @@index([nameTe(ops: raw("gin_trgm_ops"))], type: Gin, map: "LabTest_nameTe_trgm_idx")
+}
+
+enum SchemeKind {
+  government
+  employer
+  insurance
+}
+
+model Scheme {
+  id           String        @id @default(cuid())
+  slug         String        @unique
+  kind         SchemeKind
+  nameTe       String
+  nameEn       String
+  summaryTe    String
+  summaryEn    String
+  eligibilityTe String?      @db.Text
+  eligibilityEn String?      @db.Text
+  documentsTe  String?       @db.Text
+  documentsEn  String?       @db.Text
+  helpdeskPhone String?
+  logoMediaId  String?
+  sortOrder    Int           @default(0)
+  status       PublishStatus @default(draft)
+  publishedAt  DateTime?
+  mock         Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  logo        MediaAsset?         @relation(fields: [logoMediaId], references: [id], onDelete: SetNull)
+  patientCards PatientSchemeCard[]
+  claims      SchemeClaim[]
+
+  @@index([logoMediaId])
+  @@index([status, sortOrder])
+}
+
+model Insurer {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  nameTe      String
+  nameEn      String
+  tpaName     String? // proper noun, shown as printed
+  cashless    Boolean       @default(true)
+  logoMediaId String?
+  sortOrder   Int           @default(0)
+  status      PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  logo         MediaAsset?         @relation(fields: [logoMediaId], references: [id], onDelete: SetNull)
+  patientCards PatientSchemeCard[]
+  claims       SchemeClaim[]
+
+  @@index([logoMediaId])
+}
+
+enum FaqScope {
+  general
+  department
+  doctor
+  service
+  college
+}
+
+model Faq {
+  id           String        @id @default(cuid())
+  scope        FaqScope
+  groupKey     String // grouping on the FAQ page
+  departmentId String?
+  doctorId     String?
+  serviceId    String?
+  questionTe   String
+  questionEn   String
+  answerTe     String        @db.Text
+  answerEn     String        @db.Text
+  sortOrder    Int           @default(0)
+  status       PublishStatus @default(draft)
+  publishedAt  DateTime?
+  mock         Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  doctor     Doctor?     @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  service    Service?    @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([scope, groupKey, sortOrder])
+  @@index([departmentId])
+  @@index([doctorId])
+  @@index([serviceId])
+  @@index([questionEn(ops: raw("gin_trgm_ops"))], type: Gin, map: "Faq_questionEn_trgm_idx")
+  @@index([questionTe(ops: raw("gin_trgm_ops"))], type: Gin, map: "Faq_questionTe_trgm_idx")
+}
+
+model Banner {
+  id         String        @id @default(cuid())
+  placement  String // home.hero, home.strip, booktest.home ...
+  titleTe    String
+  titleEn    String
+  bodyTe     String?
+  bodyEn     String?
+  ctaLabelTe String?
+  ctaLabelEn String?
+  ctaHref    String?
+  mediaId    String?
+  startsAt   DateTime?
+  endsAt     DateTime?
+  sortOrder  Int           @default(0)
+  status     PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock       Boolean       @default(false)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+
+  media MediaAsset? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([placement, status, sortOrder])
+  @@index([mediaId])
+}
+
+model PopupRule {
+  id           String        @id @default(cuid())
+  key          String        @unique // e.g. booking-dialog
+  enabled      Boolean       @default(true)
+  delaySeconds Int           @default(15)
+  pathsInclude String[]
+  pathsExclude String[]
+  status       PublishStatus @default(draft)
+  publishedAt  DateTime?
+  mock         Boolean       @default(false)
+  updatedAt    DateTime      @updatedAt
+}
+
+model GalleryItem {
+  id          String        @id @default(cuid())
+  mediaId     String
+  site        String        @default("hospital") // hospital | college
+  category    String
+  captionTe   String?
+  captionEn   String?
+  sortOrder   Int           @default(0)
+  status      PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  media MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+
+  @@index([mediaId])
+  @@index([site, category, sortOrder])
+}
+
+model Camp {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  titleTe       String
+  titleEn       String
+  descriptionTe String        @db.Text
+  descriptionEn String        @db.Text
+  venueTe       String
+  venueEn       String
+  townTe        String
+  townEn        String
+  startsAt      DateTime
+  endsAt        DateTime
+  capacity      Int?
+  mediaId       String?
+  status        PublishStatus @default(draft)
+  publishedAt   DateTime?
+  mock          Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  media         MediaAsset?        @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  registrations CampRegistration[]
+
+  @@index([startsAt])
+  @@index([mediaId])
+}
+
+model CampRegistration {
+  id        String   @id @default(cuid())
+  campId    String
+  patientId String?
+  name      String
+  mobile    String
+  ageYears  Int?
+  consentAt DateTime? // when the person agreed to the consent notice (M6)
+  mock      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  camp    Camp     @relation(fields: [campId], references: [id], onDelete: Cascade)
+  patient Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@unique([campId, mobile])
+  @@index([patientId])
+}
+
+model Job {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  titleTe          String
+  titleEn          String
+  departmentTe     String
+  departmentEn     String
+  descriptionTe    String        @db.Text
+  descriptionEn    String        @db.Text
+  requirementsTe   String?       @db.Text
+  requirementsEn   String?       @db.Text
+  locationTe       String
+  locationEn       String
+  employmentType   EmploymentType
+  openings         Int           @default(1)
+  closesAt         DateTime?
+  status           PublishStatus @default(draft)
+  publishedAt      DateTime?
+  mock             Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  applications JobApplication[]
+
+  @@index([status, closesAt])
+}
+
+enum JobApplicationStatus {
+  received
+  shortlisted
+  interview
+  rejected
+  hired
+}
+
+model JobApplication {
+  id           String               @id @default(cuid())
+  jobId        String
+  name         String
+  mobile       String
+  email        String?
+  resumeFileId String?
+  coverNote    String?              @db.Text
+  status       JobApplicationStatus @default(received)
+  mock         Boolean              @default(false)
+  createdAt    DateTime             @default(now())
+
+  job    Job         @relation(fields: [jobId], references: [id], onDelete: Restrict)
+  resume FileObject? @relation(fields: [resumeFileId], references: [id], onDelete: SetNull)
+
+  @@unique([jobId, mobile]) // one application per mobile per job (M6)
+  @@index([jobId, status])
+  @@index([resumeFileId])
+}
+
+enum CallbackKind {
+  estimate
+  outstation
+  contact
+  referrer
+}
+
+enum CallbackStatus {
+  received
+  called
+  closed
+}
+
+/// "Call me back" requests from the public site (exact estimate, outstation help, contact, referring doctors). M6.
+model CallbackRequest {
+  id          String         @id @default(cuid())
+  refCode     String         @unique
+  kind        CallbackKind
+  name        String
+  mobile      String
+  town        String?
+  serviceId   String?
+  message     String?
+  locale      Locale         @default(te)
+  status      CallbackStatus @default(received)
+  note        String?
+  handledById String?
+  handledAt   DateTime?
+  consentAt   DateTime?
+  createdAt   DateTime       @default(now())
+  mock        Boolean        @default(false)
+
+  service   Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  handledBy User?    @relation("CallbackHandledBy", fields: [handledById], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@index([serviceId])
+  @@index([handledById])
+}
+
+model Testimonial {
+  id            String        @id @default(cuid())
+  displayNameTe String // initials or consented name
+  displayNameEn String
+  quoteTe       String        @db.Text
+  quoteEn       String        @db.Text
+  departmentId  String?
+  mediaId       String?
+  consentGiven  Boolean       @default(false)
+  consentRef    String? // id of the signed consent record / document
+  sortOrder     Int           @default(0)
+  status        PublishStatus @default(draft)
+  publishedAt   DateTime?
+  mock          Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  media      MediaAsset? @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId])
+  @@index([mediaId])
+}
+
+/// Accreditations render publicly only when confirmed = true (ASSUMPTIONS A12).
+model Accreditation {
+  id          String    @id @default(cuid())
+  key         String    @unique // nabh, nabl, nmc, naac, iso9001 ...
+  site        String    @default("hospital")
+  nameTe      String
+  nameEn      String
+  issuerTe    String
+  issuerEn    String
+  confirmed   Boolean   @default(false)
+  confirmedAt DateTime?
+  validTo     DateTime? @db.Date
+  logoMediaId String?
+  sortOrder   Int       @default(0)
+  mock        Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  logo MediaAsset? @relation(fields: [logoMediaId], references: [id], onDelete: SetNull)
+
+  @@index([logoMediaId])
+  @@index([site, confirmed, sortOrder])
+}
+
+model Page {
+  id            String        @id @default(cuid())
+  key           String        @unique // route key, e.g. hospital.about
+  site          String        @default("hospital")
+  titleTe       String
+  titleEn       String
+  metaDescTe    String?
+  metaDescEn    String?
+  status        PublishStatus @default(draft)
+  publishedAt   DateTime?
+  mock          Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  blocks ContentBlock[]
+}
+
+enum ContentBlockType {
+  richtext
+  plain
+  list
+  table
+}
+
+model ContentBlock {
+  id          String        @id @default(cuid())
+  key         String        @unique // e.g. hospital.about.vision
+  pageId      String?
+  type        ContentBlockType @default(richtext)
+  te          String        @db.Text
+  en          String        @db.Text
+  sortOrder   Int           @default(0)
+  status      PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  page Page? @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId, sortOrder])
+}
+
+enum ContentVersionStatus {
+  draft
+  published
+  superseded
+}
+
+/// Generic version history for every publishable entity: preview, publish and rollback.
+model ContentVersion {
+  id           String               @id @default(cuid())
+  entityType   String // "Doctor", "Department", "ContentBlock", ...
+  entityId     String
+  version      Int
+  data         Json // full snapshot of the editable fields
+  status       ContentVersionStatus @default(draft)
+  previewToken String?              @unique
+  createdById  String?
+  createdAt    DateTime             @default(now())
+  publishedAt  DateTime?
+  publishedById String?
+
+  createdBy   User? @relation("ContentVersionCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  publishedBy User? @relation("ContentVersionPublishedBy", fields: [publishedById], references: [id], onDelete: Restrict)
+
+  @@unique([entityType, entityId, version])
+  @@index([entityType, entityId, status])
+  @@index([createdById])
+  @@index([publishedById])
+}
+
+// ───────────────────────────── 4. appointments ─────────────────────────────
+
+enum AppointmentStatus {
+  booked
+  checked_in
+  in_consult
+  completed
+  no_show
+  cancelled
+}
+
+enum BookingSource {
+  web
+  whatsapp
+  call
+  walkin
+  referral
+  reception
+  portal
+}
+
+model Appointment {
+  id               String            @id @default(cuid())
+  referenceCode    String            @unique
+  patientId        String
+  departmentId     String
+  doctorId         String?
+  slotStart        DateTime
+  slotEnd          DateTime
+  /// true while the appointment holds its slot; NULL once cancelled.
+  /// Unique(doctorId, slotStart, activeSlot) makes double-booking impossible at the DB level.
+  activeSlot       Boolean?          @default(true)
+  source           BookingSource
+  status           AppointmentStatus @default(booked)
+  reason           String?
+  rescheduledFromId String?          @unique
+  checkedInAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  leaveFlaggedAt   DateTime? // set when doctor leave affects this booking
+  createdById      String?
+  mock             Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  patient         Patient      @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  department      Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor          Doctor?      @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  rescheduledFrom Appointment? @relation("Reschedule", fields: [rescheduledFromId], references: [id], onDelete: SetNull)
+  rescheduledTo   Appointment? @relation("Reschedule")
+  createdBy       User?        @relation("AppointmentCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  queueToken      QueueToken?
+  visit           Visit?
+
+  // Exact-slot double booking is blocked by this unique; overlapping slots of
+  // different lengths are blocked by an EXCLUDE constraint (raw migration).
+  @@unique([doctorId, slotStart, activeSlot])
+  @@index([createdById])
+  @@index([patientId, slotStart])
+  @@index([departmentId, slotStart])
+  @@index([status, slotStart])
+}
+
+enum WaitlistStatus {
+  waiting
+  offered
+  booked
+  expired
+}
+
+model Waitlist {
+  id            String         @id @default(cuid())
+  patientId     String
+  departmentId  String
+  doctorId      String?
+  preferredDate DateTime       @db.Date
+  status        WaitlistStatus @default(waiting)
+  offeredAt     DateTime?
+  mock          Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+
+  patient    Patient    @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor     Doctor?    @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+
+  @@index([patientId])
+  @@index([departmentId, preferredDate])
+  @@index([doctorId])
+}
+
+// ───────────────────────────── 5. queue ─────────────────────────────
+
+enum QueueTokenStatus {
+  waiting
+  called
+  serving
+  skipped
+  done
+}
+
+model QueueToken {
+  id            String           @id @default(cuid())
+  departmentId  String
+  serviceDate   DateTime         @db.Date
+  number        Int
+  patientId     String?
+  appointmentId String?          @unique
+  doctorId      String?
+  visitId       String?
+  status        QueueTokenStatus @default(waiting)
+  counter       String?
+  alertOptIn    Boolean          @default(false) // WhatsApp "5 ahead" alert
+  alertSentAt   DateTime?
+  issuedAt      DateTime         @default(now())
+  calledAt      DateTime?
+  servingAt     DateTime?
+  completedAt   DateTime?
+  skippedAt     DateTime?
+  mock          Boolean          @default(false)
+
+  department  Department   @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  patient     Patient?     @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  appointment Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  doctor      Doctor?      @relation(fields: [doctorId], references: [id], onDelete: SetNull)
+  visit       Visit?       @relation(fields: [visitId], references: [id], onDelete: SetNull)
+
+  @@unique([departmentId, serviceDate, number])
+  @@index([departmentId, serviceDate, status])
+  @@index([patientId])
+  @@index([doctorId, serviceDate])
+  @@index([visitId])
+}
+
+model QueueStat {
+  id                String   @id @default(cuid())
+  departmentId      String
+  serviceDate       DateTime @db.Date
+  avgConsultSeconds Int
+  sampleSize        Int
+  updatedAt         DateTime @updatedAt
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([departmentId, serviceDate])
+}
+
+// ───────────────────────────── 6. visits / clinical-lite ─────────────────────────────
+
+enum VisitType {
+  opd
+  walkin
+  emergency
+  camp
+}
+
+enum VisitStatus {
+  open
+  completed
+  cancelled
+}
+
+model Visit {
+  id            String      @id @default(cuid())
+  patientId     String
+  appointmentId String?     @unique
+  departmentId  String
+  doctorId      String?
+  type          VisitType
+  status        VisitStatus @default(open)
+  startedAt     DateTime    @default(now())
+  completedAt   DateTime?
+  mock          Boolean     @default(false)
+
+  patient       Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  appointment   Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  department    Department         @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  doctor        Doctor?            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  notes         ConsultationNote[]
+  orders        Order[]
+  prescriptions Prescription[]
+  followUps     FollowUp[]
+  queueTokens   QueueToken[]
+  bills         Bill[]
+
+  @@index([patientId, startedAt])
+  @@index([departmentId, startedAt])
+  @@index([doctorId, startedAt])
+}
+
+/// Clinical note body is field-level encrypted (AES-256-GCM).
+model ConsultationNote {
+  id           String   @id @default(cuid())
+  visitId      String
+  authorUserId String
+  bodyEnc      String   @db.Text
+  keyId        String
+  mock         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  // Clinical records are never deleted through their parent.
+  visit  Visit @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  author User  @relation("NoteAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@index([authorUserId])
+}
+
+enum ClinicalOrderType {
+  lab
+  pharmacy
+}
+
+model Order {
+  id            String            @id @default(cuid())
+  visitId       String?
+  patientId     String
+  type          ClinicalOrderType
+  orderedById   String
+  notes         String?
+  mock          Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+
+  visit         Visit?         @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  orderedBy     User           @relation("OrderOrderedBy", fields: [orderedById], references: [id], onDelete: Restrict)
+  labOrder      LabOrder?
+  pharmacyOrder PharmacyOrder?
+
+  @@index([visitId])
+  @@index([patientId, createdAt])
+  @@index([orderedById])
+}
+
+model Prescription {
+  id           String   @id @default(cuid())
+  visitId      String?
+  patientId    String
+  doctorId     String?
+  uploadFileId String? // patient-uploaded Rx image/PDF (store flow)
+  notesTe      String?
+  notesEn      String?
+  mock         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  visit          Visit?             @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient        Patient            @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  doctor         Doctor?            @relation(fields: [doctorId], references: [id], onDelete: Restrict)
+  uploadFile     FileObject?        @relation(fields: [uploadFileId], references: [id], onDelete: Restrict)
+  items          PrescriptionItem[]
+  pharmacyOrders PharmacyOrder[]
+
+  @@index([visitId])
+  @@index([patientId, createdAt])
+  @@index([doctorId])
+  @@index([uploadFileId])
+}
+
+model PrescriptionItem {
+  id             String  @id @default(cuid())
+  prescriptionId String
+  medicineId     String?
+  freeText       String? // when the medicine is not in the catalogue
+  dose           String
+  frequency      String
+  durationDays   Int
+  quantity       Int
+  instructionsTe String?
+  instructionsEn String?
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Restrict)
+  medicine     Medicine?    @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+
+  @@index([prescriptionId])
+  @@index([medicineId])
+}
+
+enum FollowUpStatus {
+  pending
+  booked
+  done
+  missed
+}
+
+model FollowUp {
+  id        String    @id @default(cuid())
+  visitId   String
+  patientId String
+  dueDate   DateTime  @db.Date
+  noteTe    String?
+  noteEn    String?
+  status    FollowUpStatus @default(pending)
+  remindedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  visit   Visit   @relation(fields: [visitId], references: [id], onDelete: Restrict)
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Restrict)
+
+  @@index([visitId])
+  @@index([patientId, dueDate])
+}
+
+// ───────────────────────────── 7. lab ─────────────────────────────
+
+enum LabOrderSource {
+  doctor
+  store
+  reception
+}
+
+enum LabOrderStatus {
+  created
+  awaiting_payment
+  scheduled
+  sample_collected
+  processing
+  result_entered
+  verified
+  released
+  cancelled
+}
+
+model LabOrder {
+  id              String         @id @default(cuid())
+  orderNo         String         @unique
+  patientId       String
+  source          LabOrderSource
+  clinicalOrderId String?        @unique
+  storeOrderId    String?
+  status          LabOrderStatus @default(created)
+  priority        String         @default("routine") // routine | urgent
+  slotStart       DateTime? // hospital-lab collection slot (store flow)
+  rxFileId        String? // optional doctor's test slip (M6)
+  // turnaround-time milestones
+  collectedAt     DateTime?
+  receivedAt      DateTime?
+  resultEnteredAt DateTime?
+  verifiedAt      DateTime?
+  releasedAt      DateTime?
+  mock            Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  patient       Patient        @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  clinicalOrder Order?         @relation(fields: [clinicalOrderId], references: [id], onDelete: SetNull)
+  storeOrder    StoreOrder?    @relation(fields: [storeOrderId], references: [id], onDelete: Restrict)
+  rxFile        FileObject?    @relation("LabOrderRxFile", fields: [rxFileId], references: [id], onDelete: Restrict)
+  items         LabOrderItem[]
+  samples       Sample[]
+  reports       LabReport[]
+
+  @@index([patientId, createdAt])
+  @@index([status, createdAt])
+  @@index([storeOrderId])
+  @@index([rxFileId])
+  @@index([slotStart])
+}
+
+enum LabOrderItemStatus {
+  pending
+  in_progress
+  done
+  cancelled
+}
+
+model LabOrderItem {
+  id         String  @id @default(cuid())
+  labOrderId String
+  labTestId  String?
+  packageId  String?
+  pricePaise Int
+  status     LabOrderItemStatus @default(pending)
+
+  labOrder LabOrder    @relation(fields: [labOrderId], references: [id], onDelete: Restrict)
+  labTest  LabTest?    @relation(fields: [labTestId], references: [id], onDelete: Restrict)
+  package  Package?    @relation(fields: [packageId], references: [id], onDelete: Restrict)
+  results  LabResult[]
+
+  @@index([labOrderId])
+  @@index([labTestId])
+  @@index([packageId])
+}
+
+enum SampleStatus {
+  pending
+  collected
+  received
+  rejected
+}
+
+model Sample {
+  id             String       @id @default(cuid())
+  barcode        String       @unique
+  labOrderId     String
+  sampleType     String
+  status         SampleStatus @default(pending)
+  collectedById  String?
+  collectedAt    DateTime?
+  rejectedReason String?
+  createdAt      DateTime     @default(now())
+
+  labOrder    LabOrder @relation(fields: [labOrderId], references: [id], onDelete: Restrict)
+  collectedBy User?    @relation("SampleCollectedBy", fields: [collectedById], references: [id], onDelete: Restrict)
+
+  @@index([labOrderId])
+  @@index([collectedById])
+}
+
+/// Structured result values are field-level encrypted.
+model LabResult {
+  id             String    @id @default(cuid())
+  labOrderItemId String
+  valuesEnc      String    @db.Text
+  keyId          String
+  mock           Boolean   @default(false)
+  enteredById    String
+  enteredAt      DateTime  @default(now())
+  verifiedById   String?
+  verifiedAt     DateTime?
+
+  item       LabOrderItem @relation(fields: [labOrderItemId], references: [id], onDelete: Restrict)
+  enteredBy  User         @relation("ResultEnteredBy", fields: [enteredById], references: [id], onDelete: Restrict)
+  verifiedBy User?        @relation("ResultVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+
+  @@index([labOrderItemId])
+  @@index([enteredById])
+  @@index([verifiedById])
+}
+
+/// Report file is encrypted at rest; downloads only via short-lived signed URLs.
+model LabReport {
+  id           String    @id @default(cuid())
+  labOrderId   String
+  fileId       String
+  version      Int       @default(1)
+  verifiedById String?
+  verifiedAt   DateTime?
+  releasedById String?
+  releasedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  labOrder   LabOrder   @relation(fields: [labOrderId], references: [id], onDelete: Restrict)
+  file       FileObject @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  verifiedBy User?      @relation("ReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+  releasedBy User?      @relation("ReportReleasedBy", fields: [releasedById], references: [id], onDelete: Restrict)
+
+  @@unique([labOrderId, version])
+  @@index([fileId])
+  @@index([verifiedById])
+  @@index([releasedById])
+}
+
+model LabConsumable {
+  id           String   @id @default(cuid())
+  code         String   @unique
+  name         String
+  unit         String
+  qty          Int      @default(0) // CHECK qty >= 0 (raw migration)
+  reorderLevel Int      @default(0)
+  mock         Boolean  @default(false)
+  updatedAt    DateTime @updatedAt
+
+  movements LabConsumableMovement[]
+}
+
+model LabConsumableMovement {
+  id           String   @id @default(cuid())
+  consumableId String
+  delta        Int
+  reason       String
+  actorUserId  String?
+  mock         Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  consumable LabConsumable @relation(fields: [consumableId], references: [id], onDelete: Restrict)
+  actor      User?         @relation("ConsumableMovementActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([consumableId, createdAt])
+  @@index([actorUserId])
+}
+
+// ───────────────────────────── 8. pharmacy ─────────────────────────────
+
+model Medicine {
+  id            String        @id @default(cuid())
+  sku           String        @unique
+  slug          String        @unique
+  genericName   String // salt
+  brandName     String
+  brandNameTe   String // Telugu rendering of the brand name for the store
+  strength      String // e.g. "500 mg" (units are not translated)
+  form          MedicineForm
+  packSize      String?
+  rxRequired    Boolean       @default(true)
+  scheduleClass String? // H, H1, X, OTC
+  hsnCode       String
+  gstRateBp     Int // GST rate in basis points (1200 = 12%)
+  mrpPaise      Int
+  reorderLevel  Int           @default(0)
+  descriptionTe String?
+  descriptionEn String?
+  status        PublishStatus @default(draft)
+  publishedAt   DateTime?
+  mock          Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  batches           StockBatch[]
+  movements         StockMovement[]
+  orderItems        PharmacyOrderItem[]   @relation("OrderedMedicine")
+  substitutedItems  PharmacyOrderItem[]   @relation("SubstitutedFrom")
+  substitutes       Substitution[]        @relation("SubstitutionFrom")
+  substituteFor     Substitution[]        @relation("SubstitutionTo")
+  prescriptionItems PrescriptionItem[]
+  cartItems         CartItem[]
+
+  @@index([genericName])
+  @@index([status])
+  @@index([brandName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Medicine_brandName_trgm_idx")
+  @@index([genericName(ops: raw("gin_trgm_ops"))], type: Gin, map: "Medicine_genericName_trgm_idx")
+}
+
+model StockBatch {
+  id         String   @id @default(cuid())
+  medicineId String
+  batchNo    String
+  expiryDate DateTime @db.Date
+  qty        Int // CHECK qty >= 0 (raw migration): stock can never go negative
+  costPaise  Int
+  mrpPaise   Int
+  receivedAt DateTime @default(now())
+  mock       Boolean  @default(false)
+
+  medicine  Medicine        @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  movements StockMovement[]
+
+  @@unique([medicineId, batchNo])
+  @@index([expiryDate])
+}
+
+enum StockMovementType {
+  receive
+  sale
+  adjust
+  expire
+  return
+}
+
+/// Append-only stock ledger.
+model StockMovement {
+  id          String            @id @default(cuid())
+  medicineId  String
+  batchId     String?
+  type        StockMovementType
+  qtyDelta    Int
+  refType     String? // PharmacyOrder, Adjustment ...
+  refId       String?
+  reason      String?
+  actorUserId String?
+  mock        Boolean           @default(false)
+  createdAt   DateTime          @default(now())
+
+  medicine Medicine    @relation(fields: [medicineId], references: [id], onDelete: Restrict)
+  batch    StockBatch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  actor    User?       @relation("StockMovementActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([medicineId, createdAt])
+  @@index([batchId])
+  @@index([refType, refId])
+  @@index([actorUserId])
+}
+
+enum PharmacyOrderSource {
+  prescription
+  store
+  counter
+}
+
+enum PharmacyOrderStatus {
+  created
+  rx_pending
+  rx_verified
+  rx_rejected
+  awaiting_payment
+  paid
+  ready
+  collected
+  cancelled
+  expired
+}
+
+model PharmacyOrder {
+  id              String              @id @default(cuid())
+  orderNo         String              @unique
+  patientId       String
+  source          PharmacyOrderSource
+  clinicalOrderId String?             @unique
+  prescriptionId  String?
+  rxFileId        String?
+  storeOrderId    String?
+  status          PharmacyOrderStatus @default(created)
+  pickupCode      String?             @unique @db.Char(6)
+  verifiedById    String?
+  verifiedAt      DateTime?
+  rejectReason    String?
+  readyAt         DateTime?
+  collectedAt     DateTime?
+  mock            Boolean             @default(false)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  patient       Patient             @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  clinicalOrder Order?              @relation(fields: [clinicalOrderId], references: [id], onDelete: SetNull)
+  prescription  Prescription?       @relation(fields: [prescriptionId], references: [id], onDelete: SetNull)
+  rxFile        FileObject?         @relation(fields: [rxFileId], references: [id], onDelete: Restrict)
+  storeOrder    StoreOrder?         @relation(fields: [storeOrderId], references: [id], onDelete: Restrict)
+  verifiedBy    User?               @relation("PharmacyOrderVerifiedBy", fields: [verifiedById], references: [id], onDelete: Restrict)
+  items         PharmacyOrderItem[]
+
+  @@index([patientId, createdAt])
+  @@index([status, createdAt])
+  @@index([prescriptionId])
+  @@index([rxFileId])
+  @@index([storeOrderId])
+  @@index([verifiedById])
+}
+
+model PharmacyOrderItem {
+  id                       String  @id @default(cuid())
+  orderId                  String
+  medicineId               String
+  qty                      Int
+  unitPricePaise           Int
+  gstPaise                 Int     @default(0)
+  substitutedFromMedicineId String?
+
+  order           PharmacyOrder @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  medicine        Medicine      @relation("OrderedMedicine", fields: [medicineId], references: [id], onDelete: Restrict)
+  substitutedFrom Medicine?     @relation("SubstitutedFrom", fields: [substitutedFromMedicineId], references: [id], onDelete: Restrict)
+
+  @@index([orderId])
+  @@index([medicineId])
+  @@index([substitutedFromMedicineId])
+}
+
+model Substitution {
+  id                   String   @id @default(cuid())
+  medicineId           String
+  substituteMedicineId String
+  noteTe               String?
+  noteEn               String?
+  approvedById         String?
+  mock                 Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  medicine   Medicine @relation("SubstitutionFrom", fields: [medicineId], references: [id], onDelete: Cascade)
+  substitute Medicine @relation("SubstitutionTo", fields: [substituteMedicineId], references: [id], onDelete: Cascade)
+  approvedBy User?    @relation("SubstitutionApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@unique([medicineId, substituteMedicineId])
+  @@index([substituteMedicineId])
+  @@index([approvedById])
+}
+
+// ───────────────────────────── 9. billing / payments ─────────────────────────────
+
+enum BillStatus {
+  open
+  partially_paid
+  paid
+  cancelled
+  refunded
+}
+
+enum BillLineType {
+  consultation
+  test
+  medicine
+  package
+  other
+}
+
+enum PaymentMethod {
+  upi
+  card
+  netbanking
+  cash
+  counter
+  scheme
+}
+
+enum PaymentStatus {
+  succeeded
+  failed
+  refunded
+  partially_refunded
+}
+
+enum PaymentProvider {
+  mock
+  razorpay
+}
+
+enum RefundStatus {
+  pending
+  succeeded
+  failed
+}
+
+enum PaymentIntentStatus {
+  created
+  pending
+  succeeded
+  failed
+  cancelled
+  expired
+}
+
+model Bill {
+  id            String     @id @default(cuid())
+  billNo        String     @unique
+  patientId     String
+  visitId       String?
+  storeOrderId  String?
+  status        BillStatus @default(open)
+  totalPaise    Int        @default(0)
+  discountPaise Int        @default(0)
+  paidPaise     Int        @default(0)
+  refundedPaise Int        @default(0)
+  mock          Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  closedAt      DateTime?
+
+  patient    Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  visit      Visit?          @relation(fields: [visitId], references: [id], onDelete: SetNull)
+  storeOrder StoreOrder?     @relation(fields: [storeOrderId], references: [id], onDelete: Restrict)
+  lines      BillLine[]
+  payments   Payment[]
+  intents    PaymentIntent[]
+  receipts   Receipt[]
+  claims     SchemeClaim[]
+
+  @@index([patientId, createdAt])
+  @@index([status, createdAt])
+  @@index([visitId])
+  @@index([storeOrderId])
+}
+
+model BillLine {
+  id             String       @id @default(cuid())
+  billId         String
+  type           BillLineType
+  description    String
+  refType        String? // LabOrderItem, PharmacyOrderItem, Appointment ...
+  refId          String?
+  qty            Int          @default(1)
+  unitPricePaise Int
+  gstPaise       Int          @default(0)
+  amountPaise    Int
+  createdAt      DateTime     @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Restrict)
+
+  @@index([billId])
+  @@index([refType, refId])
+}
+
+model PaymentIntent {
+  id             String              @id @default(cuid())
+  billId         String?
+  storeOrderId   String?
+  provider       PaymentProvider
+  providerRef    String?             @unique
+  amountPaise    Int
+  currency       String              @default("INR") @db.Char(3)
+  status         PaymentIntentStatus @default(created)
+  idempotencyKey String              @unique
+  expiresAt      DateTime?
+  mock           Boolean             @default(false)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  bill       Bill?       @relation(fields: [billId], references: [id], onDelete: Restrict)
+  storeOrder StoreOrder? @relation(fields: [storeOrderId], references: [id], onDelete: Restrict)
+  payment    Payment?
+
+  @@index([billId])
+  @@index([storeOrderId])
+  @@index([status, createdAt])
+}
+
+model Payment {
+  id           String        @id @default(cuid())
+  billId       String
+  intentId     String?       @unique
+  method       PaymentMethod
+  amountPaise  Int
+  status       PaymentStatus
+  receivedById String?
+  counter      String?
+  mock         Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+
+  bill       Bill           @relation(fields: [billId], references: [id], onDelete: Restrict)
+  intent     PaymentIntent? @relation(fields: [intentId], references: [id], onDelete: Restrict)
+  receivedBy User?          @relation("PaymentReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  refunds    Refund[]
+  receipt    Receipt?
+
+  @@index([billId])
+  @@index([createdAt])
+  @@index([receivedById])
+}
+
+/// Signed provider webhooks; unique providerEventId gives replay protection.
+model WebhookEvent {
+  id              String    @id @default(cuid())
+  provider        String
+  providerEventId String
+  eventType       String
+  signatureValid  Boolean
+  payload         Json
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+  error           String?
+
+  @@unique([provider, providerEventId])
+  @@index([receivedAt])
+}
+
+model Refund {
+  id          String   @id @default(cuid())
+  paymentId   String
+  amountPaise Int
+  reason      String
+  status      RefundStatus @default(pending)
+  providerRef String?      @unique
+  createdById String
+  mock        Boolean      @default(false)
+  createdAt   DateTime     @default(now())
+
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  createdBy User    @relation("RefundCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@index([createdById])
+}
+
+model Receipt {
+  id        String   @id @default(cuid())
+  receiptNo Int      @unique @default(autoincrement()) // sequential; Postgres sequences can skip on rollback, so M4 issues numbers inside the payment transaction
+  billId    String
+  paymentId String?  @unique
+  fileId    String?
+  issuedAt  DateTime @default(now())
+  mock      Boolean  @default(false)
+
+  bill    Bill        @relation(fields: [billId], references: [id], onDelete: Restrict)
+  payment Payment?    @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  file    FileObject? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([fileId])
+}
+
+enum ClaimStatus {
+  draft
+  submitted
+  query
+  approved
+  rejected
+  settled
+}
+
+model SchemeClaim {
+  id                  String      @id @default(cuid())
+  billId              String
+  patientId           String
+  schemeId            String?
+  insurerId           String?
+  claimNo             String?
+  amountClaimedPaise  Int
+  amountApprovedPaise Int?
+  status              ClaimStatus @default(draft)
+  notes               String?
+  submittedAt         DateTime?
+  settledAt           DateTime?
+  mock                Boolean     @default(false)
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  bill    Bill     @relation(fields: [billId], references: [id], onDelete: Restrict)
+  patient Patient  @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  scheme  Scheme?  @relation(fields: [schemeId], references: [id], onDelete: Restrict)
+  insurer Insurer? @relation(fields: [insurerId], references: [id], onDelete: Restrict)
+
+  @@unique([schemeId, claimNo])
+  @@unique([insurerId, claimNo])
+  @@index([billId])
+  @@index([patientId])
+  @@index([status, updatedAt])
+}
+
+model DailyCashClose {
+  id            String   @id @default(cuid())
+  date          DateTime @db.Date
+  counter       String
+  closedById    String
+  expectedPaise Int
+  countedPaise  Int
+  variancePaise Int // counted - expected; may be negative
+  notes         String?
+  closedAt      DateTime @default(now())
+
+  closedBy User @relation("CashCloseClosedBy", fields: [closedById], references: [id], onDelete: Restrict)
+
+  @@unique([date, counter])
+  @@index([closedById])
+}
+
+// ───────────────────────────── stores (Book Test, Pharmacy) ─────────────────────────────
+
+enum StoreKind {
+  lab
+  pharmacy
+}
+
+enum CartStatus {
+  active
+  converted
+  abandoned
+}
+
+enum PayMode {
+  online
+  counter
+}
+
+model Cart {
+  id         String     @id @default(cuid())
+  kind       StoreKind
+  userId     String?
+  sessionKey String? // anonymous cart, merged into the user cart at login
+  status     CartStatus @default(active)
+  /// TRUE while status = active, NULL otherwise: one active cart per owner and store.
+  isActive   Boolean?   @default(true)
+  rxFileId   String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  user       User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rxFile     FileObject? @relation(fields: [rxFileId], references: [id], onDelete: SetNull)
+  items      CartItem[]
+  storeOrder StoreOrder?
+
+  @@unique([userId, kind, isActive])
+  @@unique([sessionKey, kind, isActive])
+  @@index([rxFileId])
+}
+
+model CartItem {
+  id           String   @id @default(cuid())
+  cartId       String
+  labTestId    String?
+  packageId    String?
+  medicineId   String?
+  qty          Int      @default(1)
+  forPatientId String? // family member this item is for
+  addedAt      DateTime @default(now())
+
+  cart       Cart      @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  labTest    LabTest?  @relation(fields: [labTestId], references: [id], onDelete: Cascade)
+  package    Package?  @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  medicine   Medicine? @relation(fields: [medicineId], references: [id], onDelete: Cascade)
+  forPatient Patient?  @relation(fields: [forPatientId], references: [id], onDelete: SetNull)
+
+  @@index([cartId])
+  @@index([labTestId])
+  @@index([packageId])
+  @@index([medicineId])
+  @@index([forPatientId])
+}
+
+enum StoreOrderStatus {
+  created
+  awaiting_payment
+  confirmed
+  in_progress
+  ready
+  completed
+  cancelled
+  expired
+}
+
+model StoreOrder {
+  id         String    @id @default(cuid())
+  orderNo    String    @unique
+  kind       StoreKind
+  patientId  String
+  cartId     String?   @unique
+  payMode    PayMode
+  status     StoreOrderStatus @default(created)
+  totalPaise Int
+  slotStart  DateTime?
+  /// Book Test contact: who to call about the order. Name required for lab orders (API), email optional.
+  /// Mobile is the OTP-verified account mobile. Null on pharmacy orders and orders placed before 2026-11-12.
+  contactName   String?
+  contactMobile String?
+  contactEmail  String?
+  mock       Boolean   @default(false)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  patient        Patient         @relation(fields: [patientId], references: [id], onDelete: Restrict)
+  cart           Cart?           @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  labOrders      LabOrder[]
+  pharmacyOrders PharmacyOrder[]
+  intents        PaymentIntent[]
+  bills          Bill[]
+
+  @@index([patientId, createdAt])
+  @@index([status, createdAt])
+}
+
+// ───────────────────────────── 10. ambulance ─────────────────────────────
+
+enum AmbulanceStatus {
+  received
+  dispatched
+  arrived
+  completed
+  cancelled
+}
+
+enum VehicleType {
+  BLS
+  ALS
+}
+
+enum VehicleStatus {
+  available
+  on_trip
+  maintenance
+  inactive
+}
+
+enum DriverStatus {
+  on_duty
+  off_duty
+  inactive
+}
+
+model Vehicle {
+  id       String             @id @default(cuid())
+  regNo    String             @unique
+  type     VehicleType
+  status   VehicleStatus      @default(available)
+  mock     Boolean            @default(false)
+  requests AmbulanceRequest[]
+}
+
+model Driver {
+  id       String             @id @default(cuid())
+  name     String
+  mobile   String             @unique
+  status   DriverStatus       @default(on_duty)
+  mock     Boolean            @default(false)
+  requests AmbulanceRequest[]
+}
+
+model AmbulanceRequest {
+  id           String          @id @default(cuid())
+  refCode      String          @unique
+  patientId    String?
+  callerName   String
+  callerMobile String
+  lat          Decimal?        @db.Decimal(9, 6)
+  lng          Decimal?        @db.Decimal(9, 6)
+  locationText String
+  landmark     String?
+  condition    String?
+  status       AmbulanceStatus @default(received)
+  vehicleId    String?
+  driverId     String?
+  dispatchedAt DateTime?
+  arrivedAt    DateTime?
+  completedAt  DateTime?
+  mock         Boolean         @default(false)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  patient Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  vehicle Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driver  Driver?  @relation(fields: [driverId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([patientId])
+  @@index([vehicleId])
+  @@index([driverId])
+}
+
+// ───────────────────────────── 11. referrals ─────────────────────────────
+
+enum ReferralStatus {
+  submitted
+  accepted
+  registered
+  seen
+  closed
+  rejected
+}
+
+enum ReferrerKind {
+  doctor
+  clinic
+}
+
+model Referrer {
+  id             String       @id @default(cuid())
+  kind           ReferrerKind
+  name           String
+  clinicName     String?
+  town           String
+  mobile         String     @unique
+  registrationNo String?
+  mock           Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  user      User?
+  referrals Referral[]
+
+  @@index([town])
+}
+
+model Referral {
+  id                    String         @id @default(cuid())
+  refCode               String         @unique
+  referrerId            String
+  patientId             String?
+  patientName           String
+  patientMobile         String
+  patientAgeYears       Int?
+  departmentId          String?
+  reason                String
+  status                ReferralStatus @default(submitted)
+  consentToShareStatus  Boolean        @default(false)
+  mock                  Boolean        @default(false)
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  referrer   Referrer    @relation(fields: [referrerId], references: [id], onDelete: Restrict)
+  patient    Patient?    @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([referrerId, createdAt])
+  @@index([patientId])
+  @@index([departmentId])
+  @@index([status])
+}
+
+// ───────────────────────────── 12. feedback ─────────────────────────────
+
+enum ComplaintStatus {
+  open
+  in_progress
+  resolved
+  closed
+}
+
+model Feedback {
+  id            String   @id @default(cuid())
+  departmentId  String?
+  patientId     String?
+  rating        Int // CHECK 1..5 (raw migration)
+  comment       String?  @db.Text
+  channel       Channel
+  contactName   String?
+  contactMobile String?
+  mock          Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  patient    Patient?    @relation(fields: [patientId], references: [id], onDelete: SetNull)
+  complaint  Complaint?
+
+  @@index([departmentId, createdAt])
+  @@index([patientId])
+  @@index([rating, createdAt])
+}
+
+model Complaint {
+  id           String          @id @default(cuid())
+  refCode      String          @unique
+  feedbackId   String?         @unique
+  departmentId String?
+  subject      String
+  details      String          @db.Text
+  status       ComplaintStatus @default(open)
+  slaDueAt     DateTime
+  assignedToId String?
+  resolution   String?
+  resolvedAt   DateTime?
+  mock         Boolean         @default(false)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  feedback   Feedback?   @relation(fields: [feedbackId], references: [id], onDelete: SetNull)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  assignedTo User?       @relation("ComplaintAssignedTo", fields: [assignedToId], references: [id], onDelete: Restrict)
+
+  @@index([status, slaDueAt])
+  @@index([departmentId])
+  @@index([assignedToId])
+}
+
+// ───────────────────────────── 13. admissions (college) ─────────────────────────────
+
+enum CourseLevel {
+  ug
+  pg
+  superspeciality
+  nursing
+  paramedical
+  pharmacy
+  other
+}
+
+enum EnquiryStatus {
+  new
+  contacted
+  closed
+}
+
+enum ApplicationStatus {
+  draft
+  submitted
+  under_review
+  shortlisted
+  rejected
+  admitted
+  withdrawn
+}
+
+model CollegeDepartment {
+  id          String        @id @default(cuid())
+  slug        String        @unique
+  nameTe      String
+  nameEn      String
+  overviewTe  String?       @db.Text
+  overviewEn  String?       @db.Text
+  labsTe      String?       @db.Text
+  labsEn      String?       @db.Text
+  researchTe  String?       @db.Text
+  researchEn  String?       @db.Text
+  heroMediaId String?
+  hodFacultyId String?      @unique
+  sortOrder   Int           @default(0)
+  status      PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  heroMedia MediaAsset? @relation(fields: [heroMediaId], references: [id], onDelete: SetNull)
+  hod       Faculty?    @relation("CollegeDeptHod", fields: [hodFacultyId], references: [id], onDelete: SetNull)
+  faculty   Faculty[]   @relation("FacultyDepartment")
+
+  @@index([heroMediaId])
+}
+
+model Faculty {
+  id               String        @id @default(cuid())
+  slug             String        @unique
+  departmentId     String
+  nameTe           String
+  nameEn           String
+  designationTe    String
+  designationEn    String
+  qualificationsTe String
+  qualificationsEn String
+  photoMediaId     String?
+  sortOrder        Int           @default(0)
+  status           PublishStatus @default(draft)
+  publishedAt      DateTime?
+  mock             Boolean       @default(false)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  department CollegeDepartment  @relation("FacultyDepartment", fields: [departmentId], references: [id], onDelete: Restrict)
+  hodOf      CollegeDepartment? @relation("CollegeDeptHod")
+  photo      MediaAsset?        @relation(fields: [photoMediaId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId, sortOrder])
+  @@index([photoMediaId])
+}
+
+model Course {
+  id            String        @id @default(cuid())
+  slug          String        @unique
+  level         CourseLevel
+  nameTe        String
+  nameEn        String
+  durationTe    String
+  durationEn    String
+  eligibilityTe String        @db.Text
+  eligibilityEn String        @db.Text
+  syllabusTe    String?       @db.Text
+  syllabusEn    String?       @db.Text
+  careersTe     String?       @db.Text
+  careersEn     String?       @db.Text
+  scholarshipsTe String?      @db.Text
+  scholarshipsEn String?      @db.Text
+  heroMediaId   String?
+  sortOrder     Int           @default(0)
+  status        PublishStatus @default(draft)
+  publishedAt   DateTime?
+  mock          Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  heroMedia    MediaAsset?   @relation(fields: [heroMediaId], references: [id], onDelete: SetNull)
+  intakes      Intake[]
+  enquiries    Enquiry[]
+  applications Application[]
+  alumni       Alumni[]
+
+  @@index([level, sortOrder])
+  @@index([heroMediaId])
+}
+
+/// Seats and fees per course/year/quota. Fee rows are MOCK until confirmed (ASSUMPTIONS A28).
+model Intake {
+  id                 String   @id @default(cuid())
+  courseId           String
+  academicYear       Int
+  quota              String   @default("general") // general | management | nri ...
+  seats              Int
+  annualFeePaise     Int?
+  hostelFeePaise     Int?
+  mock               Boolean  @default(false)
+  createdAt          DateTime @default(now())
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, academicYear, quota])
+}
+
+model Enquiry {
+  id        String        @id @default(cuid())
+  refCode   String        @unique
+  courseId  String?
+  name      String
+  mobile    String
+  email     String?
+  message   String?       @db.Text
+  source    String        @default("web")
+  status    EnquiryStatus @default(new)
+  mock      Boolean       @default(false)
+  createdAt DateTime      @default(now())
+
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([courseId])
+  @@index([status, createdAt])
+}
+
+model Application {
+  id            String            @id @default(cuid())
+  appNo         String            @unique
+  courseId      String
+  applicantName String
+  dob           DateTime?         @db.Date
+  gender        Gender            @default(unspecified)
+  mobile        String
+  email         String?
+  address       String?
+  examName      String? // NEET-UG, NEET-PG ...
+  examRank      Int?
+  status        ApplicationStatus @default(draft)
+  submittedAt   DateTime?
+  mock          Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  course    Course                @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  documents ApplicationDocument[]
+
+  @@index([courseId, status])
+  @@index([mobile])
+}
+
+model ApplicationDocument {
+  id            String   @id @default(cuid())
+  applicationId String
+  fileId        String
+  docType       String
+  uploadedAt    DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  file        FileObject  @relation(fields: [fileId], references: [id], onDelete: Restrict)
+
+  @@unique([applicationId, docType])
+  @@index([fileId])
+}
+
+model Notice {
+  id          String        @id @default(cuid())
+  site        String        @default("college")
+  category    String // nmc, university, exam, general
+  titleTe     String
+  titleEn     String
+  bodyTe      String?       @db.Text
+  bodyEn      String?       @db.Text
+  fileId      String?
+  status      PublishStatus @default(draft)
+  publishedAt DateTime?
+  mock        Boolean       @default(false)
+  createdAt   DateTime      @default(now())
+
+  file FileObject? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([site, category, publishedAt])
+  @@index([fileId])
+}
+
+model Event {
+  id               String              @id @default(cuid())
+  slug             String              @unique
+  site             String              @default("college")
+  titleTe          String
+  titleEn          String
+  descriptionTe    String              @db.Text
+  descriptionEn    String              @db.Text
+  venueTe          String
+  venueEn          String
+  startsAt         DateTime
+  endsAt           DateTime
+  registrationOpen Boolean             @default(false)
+  capacity         Int?
+  mediaId          String?
+  status           PublishStatus       @default(draft)
+  publishedAt      DateTime?
+  mock             Boolean             @default(false)
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  media         MediaAsset?         @relation(fields: [mediaId], references: [id], onDelete: SetNull)
+  registrations EventRegistration[]
+
+  @@index([site, startsAt])
+  @@index([mediaId])
+}
+
+model EventRegistration {
+  id        String   @id @default(cuid())
+  eventId   String
+  name      String
+  mobile    String
+  email     String?
+  mock      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, mobile])
+}
+
+model Alumni {
+  id            String   @id @default(cuid())
+  name          String // as submitted by the alumnus (not translated)
+  batchYear     Int
+  courseId      String?
+  courseName    String // as submitted, kept when the course is not in the catalogue
+  currentRole   String?
+  organisation  String?
+  city          String?
+  consentPublic Boolean  @default(false) // opt-in for public listing
+  mobile        String?
+  email         String?
+  mock          Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([batchYear])
+  @@index([courseId])
+}
+
+// ───────────────────────────── 14. blood bank ─────────────────────────────
+
+enum BloodGroup {
+  A_POS
+  A_NEG
+  B_POS
+  B_NEG
+  AB_POS
+  AB_NEG
+  O_POS
+  O_NEG
+}
+
+model BloodStock {
+  id          String     @id @default(cuid())
+  group       BloodGroup @unique
+  units       Int // CHECK units >= 0 (raw migration)
+  updatedById String?
+  mock        Boolean    @default(false)
+  updatedAt   DateTime   @updatedAt
+
+  updatedBy User? @relation("BloodStockUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([updatedById])
+}
+
+model DonorRegistration {
+  id             String     @id @default(cuid())
+  name           String
+  mobile         String
+  group          BloodGroup
+  ageYears       Int
+  town           String
+  lastDonatedAt  DateTime?  @db.Date
+  consentContact Boolean    @default(true)
+  mock           Boolean    @default(false)
+  createdAt      DateTime   @default(now())
+
+  @@index([group, town])
+  @@index([mobile])
+}
+
+enum BloodRequestStatus {
+  received
+  arranging
+  fulfilled
+  closed
+}
+
+model BloodRequest {
+  id            String     @id @default(cuid())
+  refCode       String     @unique
+  patientName   String
+  group         BloodGroup
+  unitsNeeded   Int
+  ward          String?
+  contactMobile String
+  urgency       Urgency            @default(routine)
+  status        BloodRequestStatus @default(received)
+  mock          Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([status, createdAt])
+}
+
+// ───────────────────────────── 15. notifications ─────────────────────────────
+
+enum MessageChannel {
+  whatsapp
+  sms
+  email
+  push
+}
+
+enum MessageStatus {
+  queued
+  sent
+  delivered
+  failed
+  dead
+  suppressed // opt-out or quiet hours
+}
+
+model NotificationTemplate {
+  id        String         @id @default(cuid())
+  key       String // appointment.confirmed, lab.report.ready ...
+  channel   MessageChannel
+  version   Int            @default(1)
+  te        String         @db.Text
+  en        String         @db.Text
+  /// TRUE for the live version, NULL for older ones: one active version per key and channel.
+  active    Boolean?       @default(true)
+  providerTemplateId String? // WhatsApp/DLT approved template id
+  mock      Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@unique([key, channel, version])
+  @@unique([key, channel, active])
+}
+
+model Message {
+  id           String         @id @default(cuid())
+  channel      MessageChannel
+  templateKey  String?
+  patientId    String?
+  toAddress    String // mobile or email
+  locale       Locale
+  body         String         @db.Text
+  status       MessageStatus  @default(queued)
+  providerId   String?
+  attempts     Int            @default(0)
+  lastError    String?
+  sourceEventId String?
+  scheduledFor DateTime?
+  sentAt       DateTime?
+  mock         Boolean        @default(false)
+  createdAt    DateTime       @default(now())
+
+  patient Patient? @relation(fields: [patientId], references: [id], onDelete: SetNull)
+
+  @@unique([sourceEventId, channel, toAddress]) // idempotent consumer: one message per event per recipient
+  @@index([status, scheduledFor])
+  @@index([patientId, createdAt])
+}
+
+model NotificationPreference {
+  id         String         @id @default(cuid())
+  patientId  String?
+  userId     String?
+  channel    MessageChannel
+  optedOut   Boolean        @default(false)
+  quietStart Int? // minutes after local midnight
+  quietEnd   Int?
+  updatedAt  DateTime       @updatedAt
+
+  patient Patient? @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  user    User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([patientId, channel])
+  @@unique([userId, channel])
+}
+
+// ───────────────────────────── 16. audit ─────────────────────────────
+
+/// Append-only. A trigger (raw migration) rejects UPDATE and DELETE except the
+/// purge/pseudonymisation paths run under the nmh_maintenance role.
+model AuditLog {
+  id          BigInt   @id @default(autoincrement())
+  actorUserId String?
+  actorRole   String?
+  action      String // e.g. appointment.create, auth.login.failed, rbac.denied
+  entity      String
+  entityId    String?
+  before      Json?
+  after       Json?
+  ip          String?
+  userAgent   String?
+  requestId   String?
+  mock        Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([createdAt])
+}
+
+// ───────────────────────────── outbox / jobs ─────────────────────────────
+
+model OutboxEvent {
+  id            String    @id @default(uuid())
+  type          String // appointment.created ...
+  aggregateType String
+  aggregateId   String
+  payload       Json
+  createdAt     DateTime  @default(now())
+  publishedAt   DateTime?
+  attempts      Int       @default(0)
+  lastError     String?
+
+  @@index([publishedAt, createdAt])
+  @@index([aggregateType, aggregateId])
+}
+
+/// Idempotent consumers record each event they have handled.
+model ProcessedEvent {
+  consumer    String
+  eventId     String
+  processedAt DateTime @default(now())
+
+  @@id([consumer, eventId])
+}
+
+model DeadLetter {
+  id         String    @id @default(cuid())
+  consumer   String
+  eventId    String?
+  jobName    String?
+  payload    Json
+  error      String    @db.Text
+  attempts   Int
+  failedAt   DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+
+  resolvedBy User? @relation("DeadLetterResolvedBy", fields: [resolvedById], references: [id], onDelete: Restrict)
+
+  @@index([resolvedAt, failedAt])
+  @@index([resolvedById])
+}
+
+// ───────────────────────────── 17. analytics ─────────────────────────────
+
+model DailyRollup {
+  id        String   @id @default(cuid())
+  metric     String // footfall, no_show_rate, wait_seconds_p50, lab_revenue ...
+  dimension  String   @default("") // e.g. department slug, source
+  date       DateTime @db.Date
+  /// Exactly one of value / valuePaise is set (CHECK): money metrics never use Float.
+  value      Float?
+  valuePaise BigInt?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([metric, dimension, date])
+  @@index([date])
+}
+
+// ───────────────────────────── 18. search ─────────────────────────────
+
+model SearchSynonym {
+  id         String   @id @default(cuid())
+  term       String // "heart doctor", "గుండె డాక్టర్", "gunde doctor"
+  locale     Locale
+  targetType String // department | service | labtest | doctor
+  targetSlug String
+  mock       Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([term, targetType, targetSlug])
+  @@index([term(ops: raw("gin_trgm_ops"))], type: Gin, map: "SearchSynonym_term_trgm_idx")
+}
+
+// ───────────────────────────── 19. settings ─────────────────────────────
+
+model Setting {
+  key         String   @id // phones.emergency, timings.opd, popup.booking ...
+  value       Json
+  encrypted   Boolean  @default(false) // value holds ciphertext when true (payment/WhatsApp keys)
+  keyId       String? // encryption key id; required when encrypted (CHECK) so keys can rotate
+  isPublic    Boolean  @default(false) // exposed via /v1/public/settings
+  updatedById String?
+  mock        Boolean  @default(false)
+  updatedAt   DateTime @updatedAt
+
+  updatedBy User? @relation("SettingUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([updatedById])
+}
+
+model FeatureFlag {
+  key           String   @id // ENABLE_ONLINE_PHARMACY ...
+  enabled       Boolean  @default(false)
+  description   String? // staff-only text, English
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
+
+  updatedBy User? @relation("FeatureFlagUpdatedBy", fields: [updatedById], references: [id], onDelete: Restrict)
+
+  @@index([updatedById])
+}

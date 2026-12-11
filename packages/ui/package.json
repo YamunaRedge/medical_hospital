@@ -1,0 +1,47 @@
+{
+  "name": "@nmh/ui",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    "./styles.css": "./src/styles/tokens.css",
+    "./tokens": "./src/tokens.ts",
+    "./lib/*": "./src/lib/*.ts",
+    "./hooks/*": "./src/hooks/*.ts",
+    "./components/*": "./src/components/*.tsx",
+    "./shell/types": "./src/shell/types.ts",
+    "./shell/*": "./src/shell/*.tsx",
+    "./messages/te.json": "./messages/te.json",
+    "./messages/en.json": "./messages/en.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-react": "1.68.0",
+    "radix-ui": "1.8.1",
+    "sonner": "2.0.8",
+    "tailwind-merge": "3.3.1"
+  },
+  "peerDependencies": {
+    "next": "^16",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "next": "16.4.5",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.7"
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [".env", ".env.example", "tsconfig.base.json"],
+  "globalPassThroughEnv": ["NODE_ENV", "CI"],
+  "tasks": {
+    "generate": {
+      "cache": false
+    },
+    "build": {
+      "dependsOn": ["^build", "generate"],
+      "outputs": ["dist/**"]
+    },
+    "typecheck": {
+      "dependsOn": ["^generate", "generate"]
+    },
+    "test": {
+      "dependsOn": ["^generate", "generate"],
+      "outputs": []
+    },
+    "test:integration": {
+      "dependsOn": ["^generate", "generate"],
+      "cache": false,
+      "passThroughEnv": ["DATABASE_URL", "MIGRATION_DATABASE_URL", "JOBS_DATABASE_URL", "REDIS_URL", "S3_*", "SMTP_*", "SESSION_SECRET", "FIELD_ENCRYPTION_KEY", "*_DB_PASSWORD", "POSTGRES_*"]
+    },
+    "dev": {
+      "dependsOn": ["^generate"],
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

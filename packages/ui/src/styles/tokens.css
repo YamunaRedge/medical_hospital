@@ -1,0 +1,140 @@
+/*
+ * @nmh/ui design tokens for Tailwind v4 (mirrors src/tokens.ts; kept in sync by tokens.test.ts).
+ * Apps: @import "tailwindcss"; @import "@nmh/ui/styles.css"; then @source the ui package.
+ * Light only (no dark mode). Fonts are wired by each app (next/font) into --font-latin / --font-telugu.
+ */
+@theme {
+  --color-navy: #023F75;
+  --color-navy-deep: #012A4F;
+  --color-navy-hero: #011C36;
+  --color-red: #C31121;
+  --color-bg: #F5F8FC;
+  --color-soft: #E6EEF7;
+  --color-line: #D4E0EE;
+  --color-ink: #0B1F36;
+  --color-muted-foreground: #4A5D75;
+  --color-sky: #8FB8E8;
+  --color-whatsapp: #138043;
+
+  /* shadcn/ui semantic names, mapped onto the brand palette only (10.6: no library defaults). */
+  --color-background: var(--color-bg);
+  --color-foreground: var(--color-ink);
+  --color-card: #FFFFFF;
+  --color-card-foreground: var(--color-ink);
+  --color-popover: #FFFFFF;
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-navy);
+  --color-primary-foreground: #FFFFFF;
+  --color-secondary: var(--color-soft);
+  --color-secondary-foreground: var(--color-navy);
+  --color-muted: var(--color-soft);
+  --color-accent: var(--color-soft);
+  --color-accent-foreground: var(--color-navy);
+  --color-destructive: var(--color-red);
+  --color-destructive-foreground: #FFFFFF;
+  --color-border: var(--color-line);
+  --color-input: var(--color-line);
+  --color-ring: var(--color-navy);
+
+  --font-sans: var(--font-latin), var(--font-telugu), system-ui, sans-serif;
+
+  --text-display: 3.25rem;
+  --text-display--line-height: 1.1;
+  --text-h1: 2.25rem;
+  --text-h1--line-height: 1.2;
+  --text-h2: 1.75rem;
+  --text-h2--line-height: 1.25;
+  --text-h3: 1.375rem;
+  --text-h3--line-height: 1.35;
+  --text-body: 1.0625rem;
+  --text-body--line-height: 1.6;
+  --text-small: 0.875rem;
+  --text-small--line-height: 1.5;
+
+  --radius-base: 8px;
+  --radius-panel: 20px;
+
+  --spacing-gutter: var(--gutter);
+  --container-page: 1280px;
+
+  --ease-brand: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* Fixed widths so list columns, chips and buttons line up across rows and languages (10.5). */
+:root {
+  --width-chip: 128px;
+  --width-btn: 168px;
+  --width-avatar: 72px;
+  --width-price: 112px;
+  --width-time: 136px;
+}
+@utility w-chip { width: var(--width-chip); }
+@utility w-btn { width: var(--width-btn); }
+@utility min-w-btn { min-width: var(--width-btn); }
+@utility w-avatar { width: var(--width-avatar); }
+@utility w-price { width: var(--width-price); }
+@utility w-time { width: var(--width-time); }
+
+:root {
+  --gutter: 16px;
+  /* A-/A/A+ (10.2 #6): the whole layout scales from the root font size. */
+  --scale: 1;
+  color-scheme: light;
+}
+@media (min-width: 768px) {
+  :root { --gutter: 32px; }
+}
+
+html { font-size: calc(100% * var(--scale)); }
+html[data-text-size="sm"] { --scale: 0.9375; }
+html[data-text-size="lg"] { --scale: 1.125; }
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+/* Telugu needs a taller line (10.1). */
+:lang(te) { line-height: 1.7; }
+
+/*
+ * Every grid defaults to ONE shrinkable column. Without a template the implicit track is "auto"
+ * and grows to the longest unbreakable word (Telugu test names overflowed 360px phones). Any
+ * grid-cols-* utility (also md:/lg:) is in the utilities layer and still wins.
+ */
+@layer base {
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* One shared page band: same gutter and max width on every section (10.5). */
+@utility page {
+  width: 100%;
+  max-width: calc(var(--container-page) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+/* The shared two-column template (400px + fluid, one column below 1100px). */
+@utility two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  @media (min-width: 1100px) {
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 3rem;
+  }
+}
+@utility tap {
+  min-height: 48px;
+  min-width: 48px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+@media print {
+  header, footer, nav, [data-print="hide"] { display: none !important; }
+  body { background: #fff; }
+}

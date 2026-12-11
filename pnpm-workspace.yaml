@@ -1,0 +1,19 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# pnpm 10+ blocks dependency install scripts unless allow-listed.
+allowBuilds:
+  '@prisma/client': true
+  '@prisma/engines': true
+  esbuild: true
+  prisma: true
+  # Optional native msgpack accelerator pulled in by BullMQ; the pure-JS fallback is used instead.
+  msgpackr-extract: false
+  # Pulled in by Next.js / next-intl; both ship prebuilt platform binaries, so their scripts are not needed.
+  '@parcel/watcher': false
+  '@swc/core': false
+
+# Pin one fastify for every peer (newest patch is younger than the minimum release age).
+overrides:
+  fastify: 5.12.7

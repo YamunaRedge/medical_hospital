@@ -1,0 +1,548 @@
+{
+ "_source": "reference/hospital-prototype.html (MOCK data, extracted once; see scripts in M4 notes)",
+ "departments": [
+  {
+   "id": "card",
+   "te": "హృద్రోగం",
+   "en": "Cardiology"
+  },
+  {
+   "id": "gen",
+   "te": "జనరల్ మెడిసిన్",
+   "en": "General Medicine"
+  },
+  {
+   "id": "ortho",
+   "te": "ఆర్థోపెడిక్స్",
+   "en": "Orthopaedics"
+  },
+  {
+   "id": "mat",
+   "te": "ప్రసూతి",
+   "en": "Maternity"
+  },
+  {
+   "id": "ped",
+   "te": "పిల్లల విభాగం",
+   "en": "Paediatrics"
+  },
+  {
+   "id": "ent",
+   "te": "చెవి ముక్కు గొంతు",
+   "en": "ENT"
+  }
+ ],
+ "doctors": [
+  {
+   "n": "Dr. S. Venkata Rao",
+   "d": "card",
+   "y": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "t": "10:00–13:00"
+  },
+  {
+   "n": "Dr. P. Lakshmi Devi",
+   "d": "gen",
+   "y": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "t": "09:00–17:00"
+  },
+  {
+   "n": "Dr. K. Ramesh Reddy",
+   "d": "ortho",
+   "y": [
+    1,
+    3,
+    5
+   ],
+   "t": "11:00–14:00"
+  },
+  {
+   "n": "Dr. M. Sunitha",
+   "d": "mat",
+   "y": [
+    1,
+    2,
+    4,
+    6
+   ],
+   "t": "10:00–13:00"
+  },
+  {
+   "n": "Dr. A. Praveen Kumar",
+   "d": "ped",
+   "y": [
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "t": "16:00–19:00"
+  },
+  {
+   "n": "Dr. B. Srinivas",
+   "d": "ent",
+   "y": [
+    1,
+    2,
+    5
+   ],
+   "t": "15:00–18:00"
+  },
+  {
+   "n": "Dr. V. Anitha",
+   "d": "gen",
+   "y": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "t": "14:00–18:00"
+  },
+  {
+   "n": "Dr. R. Harish",
+   "d": "card",
+   "y": [
+    2,
+    4,
+    6
+   ],
+   "t": "16:00–19:00"
+  }
+ ],
+ "packages": [
+  {
+   "te": "ఆరోగ్య పరీక్ష",
+   "en": "Health checkup",
+   "p": 999,
+   "ti": "రక్తం, షుగర్, ECG",
+   "ei": "Blood, sugar, ECG"
+  },
+  {
+   "te": "మాస్టర్ చెకప్",
+   "en": "Master checkup",
+   "p": 2499,
+   "ti": "పూర్తి రక్త పరీక్షలు, ECG, ఎక్స్‌రే, స్కాన్",
+   "ei": "Full blood panel, ECG, X-ray, scan"
+  },
+  {
+   "te": "ప్రసూతి ప్యాకేజీ",
+   "en": "Maternity package",
+   "p": 15000,
+   "ti": "కన్సల్టేషన్లు, స్కాన్లు, ప్రసవ ఖర్చులు",
+   "ei": "Consults, scans, delivery charges"
+  }
+ ],
+ "testimonials": [
+  {
+   "n": "Ramanamma",
+   "t": "Kavali",
+   "tt": "కావలి",
+   "te": "ఉదయం ఫోన్ చేసి డాక్టర్ ఉన్నారో తెలుసుకున్నాం. వృథా ప్రయాణం తప్పింది.",
+   "en": "We called in the morning to check the doctor was in. We saved a wasted trip."
+  },
+  {
+   "n": "Subba Reddy",
+   "t": "Gudur",
+   "tt": "గూడూరు",
+   "te": "అపాయింట్‌మెంట్ తర్వాత వేచి ఉండే సమయం చాలా తగ్గింది.",
+   "en": "Our waiting time dropped a lot after booking."
+  },
+  {
+   "n": "Lakshmi",
+   "t": "Atmakur",
+   "tt": "ఆత్మకూరు",
+   "te": "తెలుగులో అన్నీ స్పష్టంగా ఉన్నాయి. వాట్సాప్‌లో సమాధానం త్వరగా వచ్చింది.",
+   "en": "Everything was clear in Telugu, and WhatsApp replies came quickly."
+  }
+ ],
+ "packageNames": [
+  [
+   "బేసిక్ చెకప్",
+   "Basic checkup"
+  ],
+  [
+   "ఆరోగ్య పరీక్ష",
+   "Health checkup"
+  ],
+  [
+   "మాస్టర్ చెకప్",
+   "Master checkup"
+  ],
+  [
+   "సీనియర్ చెకప్",
+   "Senior checkup"
+  ]
+ ],
+ "tests": [
+  {
+   "id": "t1",
+   "n": "Complete blood count (CBC)",
+   "cat": "Blood",
+   "p": 250,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t2",
+   "n": "Haemoglobin",
+   "cat": "Blood",
+   "p": 80,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t3",
+   "n": "ESR",
+   "cat": "Blood",
+   "p": 60,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t4",
+   "n": "Blood group and Rh",
+   "cat": "Blood",
+   "p": 100,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t5",
+   "n": "Fasting blood sugar",
+   "cat": "Diabetes",
+   "p": 60,
+   "tat": "Same day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t6",
+   "n": "HbA1c",
+   "cat": "Diabetes",
+   "p": 450,
+   "tat": "Next day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t7",
+   "n": "Thyroid profile (T3, T4, TSH)",
+   "cat": "Thyroid",
+   "p": 550,
+   "tat": "Next day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t8",
+   "n": "TSH",
+   "cat": "Thyroid",
+   "p": 250,
+   "tat": "Next day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t9",
+   "n": "Lipid profile",
+   "cat": "Heart",
+   "p": 500,
+   "tat": "Same day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t10",
+   "n": "ECG",
+   "cat": "Heart",
+   "p": 200,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t11",
+   "n": "2D echo",
+   "cat": "Heart",
+   "p": 1500,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t12",
+   "n": "Liver function test",
+   "cat": "Liver and kidney",
+   "p": 600,
+   "tat": "Same day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t13",
+   "n": "Kidney function test",
+   "cat": "Liver and kidney",
+   "p": 550,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t14",
+   "n": "Urine routine",
+   "cat": "Liver and kidney",
+   "p": 100,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t15",
+   "n": "Vitamin D",
+   "cat": "Vitamins",
+   "p": 900,
+   "tat": "Next day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t16",
+   "n": "Chest X-ray",
+   "cat": "Imaging",
+   "p": 300,
+   "tat": "Same day",
+   "fast": 0,
+   "on": true
+  },
+  {
+   "id": "t17",
+   "n": "Ultrasound abdomen",
+   "cat": "Imaging",
+   "p": 800,
+   "tat": "Same day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t18",
+   "n": "Basic health checkup",
+   "cat": "Packages",
+   "p": 999,
+   "tat": "Next day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t19",
+   "n": "Master health checkup",
+   "cat": "Packages",
+   "p": 2499,
+   "tat": "Next day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t20",
+   "n": "Diabetes care package",
+   "cat": "Packages",
+   "p": 1299,
+   "tat": "Next day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t21",
+   "n": "Women’s health package",
+   "cat": "Packages",
+   "p": 1999,
+   "tat": "Next day",
+   "fast": 1,
+   "on": true
+  },
+  {
+   "id": "t22",
+   "n": "Senior citizen package",
+   "cat": "Packages",
+   "p": 2799,
+   "tat": "Next day",
+   "fast": 1,
+   "on": true
+  }
+ ],
+ "medicines": [
+  {
+   "id": "m1",
+   "n": "Paracetamol 650 mg",
+   "pack": "10 tablets",
+   "cat": "Fever and pain",
+   "p": 30,
+   "rx": 0,
+   "stock": 120
+  },
+  {
+   "id": "m2",
+   "n": "ORS sachets",
+   "pack": "5 sachets",
+   "cat": "Hydration",
+   "p": 25,
+   "rx": 0,
+   "stock": 80
+  },
+  {
+   "id": "m3",
+   "n": "Cetirizine 10 mg",
+   "pack": "10 tablets",
+   "cat": "Allergy",
+   "p": 35,
+   "rx": 0,
+   "stock": 60
+  },
+  {
+   "id": "m4",
+   "n": "Pantoprazole 40 mg",
+   "pack": "10 tablets",
+   "cat": "Stomach",
+   "p": 120,
+   "rx": 1,
+   "stock": 45
+  },
+  {
+   "id": "m5",
+   "n": "Metformin 500 mg",
+   "pack": "20 tablets",
+   "cat": "Diabetes",
+   "p": 45,
+   "rx": 1,
+   "stock": 90
+  },
+  {
+   "id": "m6",
+   "n": "Amlodipine 5 mg",
+   "pack": "15 tablets",
+   "cat": "Heart and BP",
+   "p": 55,
+   "rx": 1,
+   "stock": 8
+  },
+  {
+   "id": "m7",
+   "n": "Atorvastatin 10 mg",
+   "pack": "15 tablets",
+   "cat": "Heart and BP",
+   "p": 95,
+   "rx": 1,
+   "stock": 50
+  },
+  {
+   "id": "m8",
+   "n": "Azithromycin 500 mg",
+   "pack": "3 tablets",
+   "cat": "Antibiotics",
+   "p": 115,
+   "rx": 1,
+   "stock": 30
+  },
+  {
+   "id": "m9",
+   "n": "Amoxicillin 500 mg",
+   "pack": "10 capsules",
+   "cat": "Antibiotics",
+   "p": 140,
+   "rx": 1,
+   "stock": 0
+  },
+  {
+   "id": "m10",
+   "n": "Calcium + vitamin D3",
+   "pack": "15 tablets",
+   "cat": "Vitamins",
+   "p": 150,
+   "rx": 0,
+   "stock": 70
+  },
+  {
+   "id": "m11",
+   "n": "Multivitamin",
+   "pack": "30 tablets",
+   "cat": "Vitamins",
+   "p": 130,
+   "rx": 0,
+   "stock": 65
+  },
+  {
+   "id": "m12",
+   "n": "Cough syrup",
+   "pack": "100 ml",
+   "cat": "Cold and cough",
+   "p": 95,
+   "rx": 0,
+   "stock": 40
+  },
+  {
+   "id": "m13",
+   "n": "Antiseptic ointment",
+   "pack": "15 g",
+   "cat": "First aid",
+   "p": 70,
+   "rx": 0,
+   "stock": 55
+  },
+  {
+   "id": "m14",
+   "n": "Digital thermometer",
+   "pack": "1 piece",
+   "cat": "Devices",
+   "p": 180,
+   "rx": 0,
+   "stock": 25
+  },
+  {
+   "id": "m15",
+   "n": "Glucometer strips",
+   "pack": "25 strips",
+   "cat": "Devices",
+   "p": 550,
+   "rx": 0,
+   "stock": 12
+  },
+  {
+   "id": "m16",
+   "n": "Surgical masks",
+   "pack": "10 pieces",
+   "cat": "First aid",
+   "p": 50,
+   "rx": 0,
+   "stock": 200
+  },
+  {
+   "id": "m17",
+   "n": "Crepe bandage",
+   "pack": "1 piece",
+   "cat": "First aid",
+   "p": 85,
+   "rx": 0,
+   "stock": 35
+  }
+ ]
+}

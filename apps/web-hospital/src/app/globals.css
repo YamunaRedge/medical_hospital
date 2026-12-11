@@ -1,0 +1,87 @@
+@import "tailwindcss";
+@import "@nmh/ui/styles.css";
+
+/* Class names used by the shared UI package. */
+@source "../../../../packages/ui/src";
+
+/*
+ * daisyUI (BUILD_PROMPT 10.6): only steps, timeline, stat and skeleton; every class is prefixed
+ * "d-" so it never clashes with shadcn/Tailwind, and its theme uses the brand tokens only.
+ */
+@plugin "daisyui" {
+  prefix: "d-";
+  themes: nmh --default;
+  logs: false;
+}
+@plugin "daisyui/theme" {
+  name: "nmh";
+  default: true;
+  color-scheme: light;
+  --color-base-100: #FFFFFF;
+  --color-base-200: #F5F8FC;
+  --color-base-300: #E6EEF7;
+  --color-base-content: #0B1F36;
+  --color-primary: #023F75;
+  --color-primary-content: #FFFFFF;
+  --color-secondary: #012A4F;
+  --color-secondary-content: #FFFFFF;
+  --color-accent: #8FB8E8;
+  --color-accent-content: #011C36;
+  --color-neutral: #4A5D75;
+  --color-neutral-content: #FFFFFF;
+  --color-info: #023F75;
+  --color-info-content: #FFFFFF;
+  --color-success: #138043;
+  --color-success-content: #FFFFFF;
+  --color-warning: #8FB8E8;
+  --color-warning-content: #011C36;
+  --color-error: #C31121;
+  --color-error-content: #FFFFFF;
+  --radius-selector: 8px;
+  --radius-field: 8px;
+  --radius-box: 20px;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+/* Section headings: light first words, bold italic key word (10.5b). */
+.h-split { font-weight: 400; color: var(--color-muted-foreground); }
+.h-split em { font-weight: 700; font-style: italic; color: var(--color-navy); }
+
+/* Fade-up on scroll (10.1 motion), only when motion is allowed. */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { animation: reveal 400ms var(--ease-brand) both; animation-timeline: view(); animation-range: entry 0% entry 40%; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+}
+
+/* Duotone navy treatment for placeholder photos (10.1), so they feel consistent. */
+.duotone { filter: grayscale(1) contrast(1.05); mix-blend-mode: multiply; }
+.duotone-wrap { background: linear-gradient(135deg, var(--color-navy), var(--color-sky)); }
+
+/* Horizontal chip scroller without a visible scrollbar. */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Insurer logo marquee: two copies of the row slide left forever; pauses on hover or focus.
+   With reduced motion the row does not move and wraps instead (the copy is hidden). */
+.marquee-track { display: flex; width: max-content; animation: marquee 45s linear infinite; }
+.marquee:hover .marquee-track, .marquee:focus-within .marquee-track { animation-play-state: paused; }
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track { animation: none; width: auto; flex-wrap: wrap; justify-content: center; }
+  .marquee-copy { display: none; }
+}
+
+/* Pulsing "Live" dot (static under reduced motion). */
+@media (prefers-reduced-motion: no-preference) {
+  .live-dot::after { content: ""; position: absolute; inset: 0; border-radius: 9999px; background: inherit; animation: live-ping 1.8s ease-out infinite; }
+  @keyframes live-ping { from { transform: scale(1); opacity: 0.7; } to { transform: scale(2.6); opacity: 0; } }
+}
+
+/* Second row of a marquee drifts the other way. */
+.marquee-reverse .marquee-track { animation-direction: reverse; }
+
+/* Poster pop-up: a soft blurred backdrop while a poster is open (other dialogs keep their plain one). */
+/* (backdrop-blur via @apply: a plain backdrop-filter declaration is dropped by the CSS build.) */
+body:has([data-poster]) [data-slot="dialog-overlay"] { background: rgb(1 28 54 / 0.45); @apply backdrop-blur-[6px]; }

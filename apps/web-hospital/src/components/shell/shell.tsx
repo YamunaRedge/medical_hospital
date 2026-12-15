@@ -65,7 +65,7 @@ export async function Shell({ locale, children }: { locale: string; children: Re
       <LangPath locale={locale} labels={labels} contact={contact} collegeHref={site.collegeHref} />
       <HeaderClient locale={locale} labels={labels} nav={site.nav} allPages={site.allPages} loginHref={site.loginHref} typeLabels={typeLabels} />
       <IconRail items={rail} />
-      <main id="main" className="min-h-[60vh]">
+      <main id="main" className="hospital-main min-h-[60vh]">
         {children}
       </main>
       <SiteFooter

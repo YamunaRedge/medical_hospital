@@ -84,6 +84,15 @@
   .quick-action-rail > a { width: 2.5rem; height: 2.5rem; }
 }
 
+/* Reserve space for the fixed rails before the page band gains natural side margins. */
+@media (min-width: 768px) and (max-width: 1455px) {
+  .hospital-main .page {
+    padding-inline-start: max(var(--gutter), calc(68px - max(0px, calc(50vw - 672px))));
+    padding-inline-end: max(var(--gutter), calc(92px - max(0px, calc(50vw - 672px))));
+  }
+  .hospital-main .page > nav.-mx-4 { margin-inline: 0; }
+}
+
 /* Insurer logo marquee: two copies of the row slide left forever; pauses on hover or focus.
    With reduced motion the row does not move and wraps instead (the copy is hidden). */
 .marquee-track { display: flex; width: max-content; animation: marquee 45s linear infinite; }

@@ -84,9 +84,10 @@
   .quick-action-rail > a { width: 2.5rem; height: 2.5rem; }
 }
 
-/* Reserve space for the fixed rails before the page band gains natural side margins. */
+/* Reserve space for the fixed rails in main and footer until the page band has natural margins. */
 @media (min-width: 768px) and (max-width: 1455px) {
-  .hospital-main .page {
+  .hospital-main .page,
+  footer .page {
     padding-inline-start: max(var(--gutter), calc(68px - max(0px, calc(50vw - 672px))));
     padding-inline-end: max(var(--gutter), calc(92px - max(0px, calc(50vw - 672px))));
   }

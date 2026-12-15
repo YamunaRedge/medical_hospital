@@ -39,7 +39,7 @@ export function MobileBar({ labels, contact, emergencyHref }: { labels: ShellLab
 
 /** Desktop slim side panel (WhatsApp / Call / Emergency) and the floating helper button (10.5b). */
 export function SidePanel({ labels, contact, emergencyHref }: { labels: ShellLabels; contact: Contact; emergencyHref: string }) {
-  const tile = "flex w-14 flex-col items-center gap-1 py-3 text-[0.75rem] font-medium leading-tight text-white";
+  const tile = "flex w-[4.5rem] flex-col items-center gap-1 break-words px-1 py-3 text-center text-[0.75rem] font-medium leading-tight text-white";
   return (
     <>
       <aside aria-label="Contact" className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 overflow-hidden rounded-l-panel shadow-lg md:flex md:flex-col" data-print="hide">

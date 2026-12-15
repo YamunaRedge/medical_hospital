@@ -7,9 +7,10 @@ import { Band, Panel } from "@/components/sections";
 import { get } from "@/lib/api";
 import { tx } from "@/lib/format";
 import type { Department } from "@/lib/types";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 
 export const revalidate = 60;
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 /** QR-friendly: the form comes first; the QR (for printing at wards and counters) beside it. */
 const r = infoRoute({

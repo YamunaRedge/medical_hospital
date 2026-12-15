@@ -11,9 +11,10 @@ import { day, tx } from "@/lib/format";
 import type { Job } from "@/lib/jobs";
 import { pageMeta } from "@/lib/pages";
 import { CAREERS_LIVE } from "@/lib/routes";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 
 export const revalidate = 60;
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 async function load(slug: string) {
   if (!CAREERS_LIVE) notFound();

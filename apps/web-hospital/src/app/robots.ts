@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 /** Public pages are open to search engines; the API proxy, personal and system pages are not. */
 export default function robots(): MetadataRoute.Robots {

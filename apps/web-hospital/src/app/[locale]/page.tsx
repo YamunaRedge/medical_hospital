@@ -16,6 +16,7 @@ import { get } from "@/lib/api";
 import { callbackText } from "@/lib/callback-text";
 import { loadTour } from "@/lib/tour";
 import { loadWhy } from "@/lib/why";
+import { optionalPublicUrl } from "@/lib/deployment-urls";
 import { day, lt, rupees, span, tel, tx } from "@/lib/format";
 import { contactOf } from "@/lib/site";
 import type { Camp, Department, Doctor, Faq, Insurer, Media, OpdRow, Package, Scheme, Service } from "@/lib/types";
@@ -25,7 +26,8 @@ export const revalidate = 60;
 const heroAction = "flex h-auto min-h-12 w-full min-w-0 items-center justify-between gap-2 rounded-none bg-white/90 px-4 py-2 text-left text-small font-semibold leading-tight text-navy transition-colors hover:bg-white sm:h-12 sm:whitespace-nowrap sm:py-0 md:px-5 md:text-[0.9375rem]";
 // Icons for the "Why Narayana" reasons, in order (24 hours, one campus, Telugu, cashless, less waiting, college).
 const WHY_ICONS = [Clock3, Building2, Languages, ShieldCheck, Smartphone, Stethoscope];
-const PATIENT_PORTAL = process.env.PUBLIC_PATIENT_PORTAL_URL ?? "http://localhost:3101";
+const PATIENT_PORTAL = optionalPublicUrl(process.env.PUBLIC_PATIENT_PORTAL_URL, "PUBLIC_PATIENT_PORTAL_URL", "http://localhost:3101");
+const COLLEGE = optionalPublicUrl(process.env.PUBLIC_COLLEGE_URL, "PUBLIC_COLLEGE_URL", "http://localhost:3001");
 
 export default async function Home({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
@@ -88,7 +90,7 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
     { label: t("quickQueue"), href: h("/queue"), icon: Users },
     // Reports: the site's /reports page (mobile + code). Bills are paid in the patient portal.
     { label: t("quickReports"), href: h("/reports"), icon: FileText },
-    { label: t("quickPay"), href: PATIENT_PORTAL, icon: CreditCard },
+    ...(PATIENT_PORTAL ? [{ label: t("quickPay"), href: PATIENT_PORTAL, icon: CreditCard }] : []),
     { label: t("quickTest"), href: h("/book-test"), icon: FlaskConical },
     { label: t("quickAmbulance"), href: h("/ambulance"), icon: Ambulance, red: true },
   ];
@@ -670,9 +672,11 @@ export default async function Home({ params }: { params: Promise<{ locale: strin
             <p className="text-h3 font-bold text-navy">{t("collegeTitle")}</p>
             <p className="text-body text-muted-foreground">{t("collegeSub")}</p>
           </div>
-          <a href={process.env.PUBLIC_COLLEGE_URL ?? "http://localhost:3001"} className="inline-flex h-12 w-btn items-center justify-center rounded-base border border-navy text-body font-semibold text-navy hover:bg-navy hover:text-white">
-            {ta("knowMore")}
-          </a>
+          {COLLEGE ? (
+            <a href={COLLEGE} className="inline-flex h-12 w-btn items-center justify-center rounded-base border border-navy text-body font-semibold text-navy hover:bg-navy hover:text-white">
+              {ta("knowMore")}
+            </a>
+          ) : null}
         </div>
       </Band>
 

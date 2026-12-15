@@ -87,7 +87,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <Drawer
         open={drawer}
         onClose={() => setDrawer(false)}
-        slotProps={{ paper: { className: "sidebar-rail", sx: { width: 290, maxWidth: "88vw", m: 1.5, height: "calc(100% - 24px)", borderRadius: "28px", backgroundColor: "transparent", boxShadow: "0 20px 50px rgba(2,40,80,.35)" }, "data-testid": "mobile-drawer" } as object }}
+        slotProps={{ paper: { className: "sidebar-rail no-scrollbar overflow-hidden", sx: { width: 290, maxWidth: "88vw", m: 1.5, height: "calc(100% - 24px)", borderRadius: "28px", backgroundColor: "transparent", boxShadow: "0 20px 50px rgba(2,40,80,.35)" }, "data-testid": "mobile-drawer" } as object }}
       >
         <div className="flex h-full flex-col">
           <div className="flex items-center justify-between pr-3">

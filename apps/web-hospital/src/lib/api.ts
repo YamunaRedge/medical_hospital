@@ -7,8 +7,9 @@
 import "server-only";
 import { hkdfSync } from "node:crypto";
 import { createApiClient, type paths } from "@nmh/sdk";
+import { apiBaseUrl } from "./deployment-urls";
 
-const baseUrl = process.env.API_INTERNAL_URL ?? process.env.API_PUBLIC_URL ?? "http://localhost:4000";
+const baseUrl = apiBaseUrl();
 
 /**
  * Page renders all reach the API from this server's address; the site-read token (same HKDF as

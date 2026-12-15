@@ -6,6 +6,15 @@ export interface DatabaseConnection {
   isConfigured(): boolean;
 }
 
+export function safeDatabaseErrorCode(error: unknown): string {
+  if (typeof error === "object" && error !== null && "code" in error) {
+    const code = error.code;
+    if (typeof code === "string" && /^[A-Za-z0-9_]+$/.test(code)) return code;
+  }
+  if (error instanceof Error && /^[A-Za-z][A-Za-z0-9_]*$/.test(error.name)) return error.name;
+  return "DATABASE_ERROR";
+}
+
 export class PgConnection implements DatabaseConnection {
   private readonly pool: Pool | null;
   constructor(config: PoolConfig | null) {

@@ -7,6 +7,7 @@ import { Button } from "@nmh/ui/components/button";
 import { cn } from "@nmh/ui/lib/utils";
 import { ApiError, patientApi, unwrap, PH } from "@/lib/client-api";
 import { rupees } from "@/lib/format";
+import { resolvePublicUrl } from "@/lib/public-url";
 import { Gate } from "./gate";
 import { MockPay } from "./mock-pay";
 
@@ -51,7 +52,12 @@ function ReportList() {
   };
   if (rows === null) return <div className="d-skeleton h-32 rounded-panel bg-soft" />;
   if (!rows.length) return <Notice text={t("none")} />;
-  const portal = process.env.NEXT_PUBLIC_PATIENT_PORTAL_URL ?? "http://localhost:3101";
+  const portal = resolvePublicUrl(
+    process.env.NEXT_PUBLIC_PATIENT_PORTAL_URL,
+    "NEXT_PUBLIC_PATIENT_PORTAL_URL",
+    process.env.NODE_ENV === "production",
+    "http://localhost:3101",
+  );
   return (
     <div className="space-y-4">
       <ul className="divide-y divide-line rounded-panel bg-white ring-1 ring-line" data-list="report-rows">
@@ -78,10 +84,12 @@ function ReportList() {
           );
         })}
       </ul>
-      <a href={`https://wa.me/?text=${encodeURIComponent(t("shareText", { url: portal }))}`} target="_blank" rel="noopener" className="inline-flex h-12 items-center gap-2 rounded-base bg-whatsapp px-5 text-body font-semibold text-white">
-        <MessageCircle className="size-5" aria-hidden />
-        {t("share")}
-      </a>
+      {portal ? (
+        <a href={`https://wa.me/?text=${encodeURIComponent(t("shareText", { url: portal }))}`} target="_blank" rel="noopener" className="inline-flex h-12 items-center gap-2 rounded-base bg-whatsapp px-5 text-body font-semibold text-white">
+          <MessageCircle className="size-5" aria-hidden />
+          {t("share")}
+        </a>
+      ) : null}
       <Notice text={notice} tone="error" />
     </div>
   );

@@ -7,7 +7,7 @@ import type { Contact, ShellLabels } from "./types";
 const telHref = (p: string) => `tel:${p.replace(/\(.*\)/, "").replace(/[^\d+]/g, "")}`;
 
 /** Thin top strip: emergency, ambulance, enquiry, WhatsApp, language, text size, college (5 > site-wide). */
-export function UtilityStrip({ labels, contact, langHref, collegeHref, lang }: { labels: ShellLabels; contact: Contact; langHref: string; collegeHref: string; lang: string }) {
+export function UtilityStrip({ labels, contact, langHref, collegeHref, lang }: { labels: ShellLabels; contact: Contact; langHref: string; collegeHref: string | null; lang: string }) {
   const item = "h-10 items-center gap-1.5 whitespace-nowrap px-2 text-small hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-white";
   return (
     <div className="bg-navy-deep text-white" data-print="hide">
@@ -34,10 +34,12 @@ export function UtilityStrip({ labels, contact, langHref, collegeHref, lang }: {
           <div className="hidden md:block">
             <IstClock lang={lang} />
           </div>
-          <a href={collegeHref} className={`${item} hidden xl:inline-flex`}>
-            <GraduationCap className="size-4" aria-hidden />
-            <span>{labels.college}</span>
-          </a>
+          {collegeHref ? (
+            <a href={collegeHref} className={`${item} hidden xl:inline-flex`}>
+              <GraduationCap className="size-4" aria-hidden />
+              <span>{labels.college}</span>
+            </a>
+          ) : null}
           <div className="hidden sm:block">
             <TextSize labels={labels} />
           </div>

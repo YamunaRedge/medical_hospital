@@ -140,6 +140,18 @@ body {
   background: var(--sidebar-bg), #0a2540;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
 /* Visible keyboard focus everywhere. */
 :focus-visible {
   outline: 2px solid #023f75;

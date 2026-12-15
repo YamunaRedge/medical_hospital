@@ -29,17 +29,17 @@ function onArrows(e: KeyboardEvent<HTMLElement>) {
 
 export function NavList({ groups, counts, collapsed, activeHref, onNavigate }: { groups: NavGroup[]; counts: Counts; collapsed: boolean; activeHref: string; onNavigate?: () => void }) {
   return (
-    <nav aria-label="Admin sections" onKeyDown={onArrows} className="on-dark flex-1 overflow-y-auto px-3 pb-3 pt-1 [scrollbar-width:thin]">
+    <nav aria-label="Admin sections" onKeyDown={onArrows} className="no-scrollbar on-dark min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain px-3 pb-2 pt-1">
       {groups.map((g) => (
-        <div key={g.key} className="mt-3 first:mt-1">
+        <div key={g.key} className="mt-2 first:mt-1">
           {g.label ? (
             collapsed ? (
               <div className="mx-3 my-3 h-px bg-white/20" role="separator" aria-label={g.label} />
             ) : (
-              <p className="px-3 pb-1.5 pt-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/85">{g.label}</p>
+              <p className="px-3 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-white/85">{g.label}</p>
             )
           ) : null}
-          <ul className="grid gap-1">
+          <ul className="grid gap-0.5">
             {g.items.map((item) => {
               const active = item.href === "/" ? activeHref === "/" : activeHref === item.href || activeHref.startsWith(`${item.href}/`);
               const n = item.badge ? counts[item.badge] : undefined;
@@ -54,7 +54,7 @@ export function NavList({ groups, counts, collapsed, activeHref, onNavigate }: {
                     aria-label={collapsed ? spoken : undefined}
                     onClick={onNavigate}
                     className={cx(
-                      "relative flex h-11 items-center gap-3 rounded-full text-[15px] font-medium text-white transition-colors hover:bg-white/10",
+                      "relative flex h-10 items-center gap-3 rounded-full text-[15px] font-medium text-white transition-colors hover:bg-white/10",
                       collapsed ? "w-11 justify-center" : "w-full px-3.5",
                       active && "bg-white/[.18] text-white shadow-[0_0_22px_rgba(255,255,255,.22),inset_0_1px_0_rgba(255,255,255,.35)] ring-1 ring-white/45",
                     )}
@@ -97,7 +97,7 @@ export function NavList({ groups, counts, collapsed, activeHref, onNavigate }: {
 
 export function Brand({ collapsed }: { collapsed: boolean }) {
   return (
-    <Link prefetch={false} href="/" aria-label="Narayana Hospital admin: overview" className="on-dark mx-3 mt-4 flex items-center gap-3">
+    <Link prefetch={false} href="/" aria-label="Narayana Hospital admin: overview" className="on-dark mx-3 mt-3 flex shrink-0 items-center gap-3">
       <span className={cx("flex h-11 shrink-0 items-center overflow-hidden rounded-[14px] bg-white", collapsed ? "w-11 justify-center" : "w-auto px-1.5")}>
         {/* Collapsed: only the shield (the left quarter of the logo) shows. */}
         <span className={cx("block overflow-hidden", collapsed && "w-[25px]")}>
@@ -112,7 +112,7 @@ export function Brand({ collapsed }: { collapsed: boolean }) {
 export function Sidebar({ groups, counts, collapsed, onToggle, activeHref }: { groups: NavGroup[]; counts: Counts; collapsed: boolean; onToggle: () => void; activeHref: string }) {
   return (
     <aside
-      className="sidebar-rail fixed bottom-4 left-4 top-4 z-30 hidden flex-col rounded-[28px] shadow-[0_20px_50px_rgba(2,40,80,.35)] ring-1 ring-white/15 transition-[width] duration-300 lg:flex"
+      className="sidebar-rail fixed left-4 top-3 z-30 hidden h-[calc(100dvh-24px)] flex-col overflow-hidden rounded-[28px] shadow-[0_20px_50px_rgba(2,40,80,.35)] ring-1 ring-white/15 transition-[width] duration-300 lg:flex"
       style={{ width: collapsed ? 76 : 262 }}
       data-testid="sidebar"
       data-collapsed={collapsed ? "true" : "false"}
@@ -121,13 +121,13 @@ export function Sidebar({ groups, counts, collapsed, onToggle, activeHref }: { g
       <div className="mt-2 flex min-h-0 flex-1 flex-col">
         <NavList groups={groups} counts={counts} collapsed={collapsed} activeHref={activeHref} />
       </div>
-      <div className="on-dark border-t border-white/15 p-3">
+      <div className="on-dark shrink-0 border-t border-white/15 p-2.5">
         <button
           type="button"
           onClick={onToggle}
           aria-expanded={!collapsed}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className={cx("flex h-11 items-center gap-3 rounded-full text-[15px] font-medium text-white hover:bg-white/10", collapsed ? "w-11 justify-center" : "w-full px-3.5")}
+          className={cx("flex h-10 items-center gap-3 rounded-full text-[15px] font-medium text-white hover:bg-white/10", collapsed ? "w-11 justify-center" : "w-full px-3.5")}
           data-testid="sidebar-toggle"
         >
           {collapsed ? <ChevronsRight className="size-5" aria-hidden /> : <ChevronsLeft className="size-5" aria-hidden />}

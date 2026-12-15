@@ -6,7 +6,36 @@ import type { NextConfig } from "next";
 const rootEnv = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-const api = process.env.API_INTERNAL_URL ?? process.env.API_PUBLIC_URL ?? "http://localhost:4000";
+function apiBaseUrl(): string {
+  if (process.env.RENDER !== "true") {
+    return process.env.API_INTERNAL_URL ?? process.env.API_PUBLIC_URL ?? "http://localhost:4000";
+  }
+
+  const value = process.env.API_PUBLIC_URL?.trim();
+  if (!value) throw new Error("API_PUBLIC_URL is required on Render");
+
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("API_PUBLIC_URL must be an absolute URL on Render");
+  }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (
+    url.protocol !== "https:" ||
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    /^127(?:\.\d{1,3}){3}$/.test(host)
+  ) {
+    throw new Error("API_PUBLIC_URL must be a public HTTPS URL on Render");
+  }
+
+  return value.replace(/\/+$/, "");
+}
+
+const api = apiBaseUrl();
 
 /**
  * The admin panel is its own app on its own port (3110), served under /admin. Nothing on the public

@@ -18,6 +18,63 @@ test("header hides on scroll down and comes back on scroll up", async ({ page })
   await expect.poll(async () => (await header.boundingBox())!.y).toBeGreaterThanOrEqual(-1);
 });
 
+test("document scrollbar is hidden while page scrolling works at laptop and mobile sizes", async ({ page }) => {
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/en");
+    const metrics = await page.evaluate(() => {
+      const scroller = document.scrollingElement as HTMLElement;
+      const style = getComputedStyle(scroller);
+      return {
+        tag: scroller.tagName,
+        className: scroller.className,
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+        scrollbarWidth: style.scrollbarWidth,
+        webkitScrollbarDisplay: getComputedStyle(scroller, "::-webkit-scrollbar").display,
+        horizontalOverflow: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    expect(metrics.tag).toBe("HTML");
+    expect(metrics.className).toContain("no-scrollbar");
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollbarWidth).toBe("none");
+    expect(metrics.webkitScrollbarDisplay).toBe("none");
+    expect(metrics.horizontalOverflow).toBe(false);
+    await page.mouse.move(viewport.width / 2, viewport.height / 2);
+    await page.mouse.wheel(0, 240);
+    await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollTop)).toBeGreaterThan(0);
+    await page.evaluate(() => window.scrollTo(0, 0));
+  }
+});
+
+test("short desktop viewports keep every quick link reachable without a scrollbar", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 320 });
+  await page.goto("/te");
+  const rail = page.getByRole("navigation", { name: "Quick links" });
+  await expect(rail).toBeVisible();
+  const metrics = await rail.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const firstLink = el.querySelector("a")!;
+    return {
+      overflowY: style.overflowY,
+      scrollbarWidth: style.scrollbarWidth,
+      webkitScrollbarDisplay: getComputedStyle(el, "::-webkit-scrollbar").display,
+      maxHeight: style.maxHeight,
+      gap: style.rowGap,
+      buttonHeight: getComputedStyle(firstLink).height,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    };
+  });
+  expect(metrics).toMatchObject({ overflowY: "auto", scrollbarWidth: "none", webkitScrollbarDisplay: "none", maxHeight: "200px", gap: "8px", buttonHeight: "40px" });
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  const lastLink = rail.getByRole("link").last();
+  await lastLink.scrollIntoViewIfNeeded();
+  await expect(lastLink).toBeInViewport();
+  expect(await rail.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+});
+
 test.describe("mobile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -26,6 +83,24 @@ test.describe("mobile", () => {
     await page.getByTestId("menu-button").click();
     const menu = page.getByTestId("mobile-menu");
     await expect(menu).toBeVisible();
+    const scrollStyle = await menu.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { overflowY: style.overflowY, scrollbarWidth: style.scrollbarWidth, webkitScrollbarDisplay: getComputedStyle(el, "::-webkit-scrollbar").display };
+    });
+    expect(scrollStyle).toEqual({ overflowY: "auto", scrollbarWidth: "none", webkitScrollbarDisplay: "none" });
+    const menuDimensions = await menu.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+    expect(menuDimensions.scrollHeight).toBeGreaterThan(menuDimensions.clientHeight);
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y: 720, id: 1 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y: 480, id: 1 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 200, y: 240, id: 1 }] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await touch.detach();
+    const lastLink = menu.getByRole("navigation").getByRole("link").last();
+    await lastLink.scrollIntoViewIfNeeded();
+    await expect(lastLink).toBeInViewport();
+    await expect.poll(() => menu.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     for (const [, full] of Object.entries(PAGES)) {
       const path = full.split("?")[0]!; // a sample query (search) is not part of the page's link
       if (path.includes("/", 1)) continue; // detail pages are reached from their lists

@@ -21,7 +21,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${roboto.variable} ${instrument.variable} ${telugu.variable}`}>
+    <html lang="en" className={`${roboto.variable} ${instrument.variable} ${telugu.variable} no-scrollbar`}>
       <body>
         <GlassBackground />
         <Providers>{children}</Providers>

@@ -593,59 +593,11 @@ Before handing the project to another developer:
 
 ## 17. Render deployment
 
-The current Render setup uses manually configured services (there is no `render.yaml`) from the repository root and the `yamuna` branch. In the Render Dashboard, connect the GitHub repository, then create the database and three services below. Keep all secret values in Render's environment settings; never put them in this README or commit them.
+Render is manually configured (there is no `render.yaml`) from the repository root and the `yamuna` branch. The current deployment already has the `nmh-api`, `nmh-hospital`, `nmh-admin` and `nmh-db` services; do not create replacements or change dashboard settings until the exact changes have been reviewed and approved. Keep secret values only in Render's environment settings or the local `.env`; never put them in this README or commit them.
 
-### 17.1 PostgreSQL database
+### 17.1 Current services and free limits
 
-Create the `nmh-db` PostgreSQL database in the same Render region as the services. The currently deployed database is `nmh_dev_3uqm`. Use its **Internal Database URL** or internal host, database name, user and password for API and migration connections. The dashboard showed PostgreSQL 18.7 on the Free plan, with expiry on **January 13, 2027** (checked December 15, 2026).
-
-For a new database, apply the Prisma migrations before starting application traffic:
-
-```text
-pnpm db:migrate
-pnpm db:status
-```
-
-Run migrations with the schema-owner `MIGRATION_DATABASE_URL` in a controlled migration context. Do not configure the API to use that owner connection. `schema.sql` is a consolidated snapshot, not an extra migration step. `master_seed.sql`, `pnpm db:seed` and `pnpm db:seed:staff` are local mock-data workflows; do not run them against production.
-
-After migrations, grant the application logins the migration-created group roles as a database administrator:
-
-```sql
-GRANT nmh_app_role TO nmh_app;
-GRANT nmh_maintenance TO nmh_jobs;
-```
-
-### 17.2 Create the API service
-
-Create a Render **Web Service** named `nmh-api`, using the repository root and Node runtime.
-
-| Setting | Command |
-|---|---|
-| Build | `pnpm install --frozen-lockfile && pnpm --filter @nmh/api run build` |
-| Start | `pnpm --filter @nmh/api run start:express` |
-
-Set the API's database connection (`DATABASE_URL` or the complete `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` set), `NODE_ENV=production`, `API_PUBLIC_URL`, `CORS_ORIGINS`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `FIELD_ENCRYPTION_KEY` and `FIELD_ENCRYPTION_KEY_ID`. Set `LOCAL_STORAGE_PATH=./nmh_uploads` only for local/temporary upload handling; it is not persistent storage on Free. Copy connection details and secret values from Render's database/environment settings, not from source control.
-
-### 17.3 Create the Hospital and Admin services
-
-Create two more Render **Web Services**, `nmh-hospital` and `nmh-admin`, also from the repository root:
-
-| Service | Build command | Start command |
-|---|---|---|
-| `nmh-hospital` | `pnpm install --frozen-lockfile && pnpm --filter @nmh/web-hospital run build` | `pnpm --filter @nmh/web-hospital run start` |
-| `nmh-admin` | `pnpm install --frozen-lockfile && pnpm --filter @nmh/portal-admin run build` | `pnpm --filter @nmh/portal-admin run start` |
-
-Configure `API_INTERNAL_URL` or `API_PUBLIC_URL` on both frontends to point to the API service. Configure `SESSION_SECRET` on the Hospital service for server-side public reads and signed revalidation. Configure `PUBLIC_HOSPITAL_URL` for canonical links; set `PUBLIC_PATIENT_PORTAL_URL` and `PUBLIC_COLLEGE_URL` only when those destinations are deployed. On the API, set `CORS_ORIGINS` to the exact origins:
-
-```text
-https://nmh-hospital.onrender.com,https://nmh-admin.onrender.com
-```
-
-Put these values in each Render service's **Environment** tab or a linked Environment Group. Do not add a trailing slash to the origin entries.
-
-### 17.4 Deploy and verify
-
-Deploy each service from the selected branch in the Render Dashboard. For later changes, push only after review/approval; Render then builds the connected branch. Inspect each service's **Events** and **Logs** if a build or start fails. Recheck environment variables, build output, startup logs, database connectivity and migration status before retrying a deploy.
+The public services are:
 
 | Service | Public URL |
 |---|---|
@@ -653,20 +605,89 @@ Deploy each service from the selected branch in the Render Dashboard. For later 
 | Hospital | https://nmh-hospital.onrender.com |
 | Admin | https://nmh-admin.onrender.com/admin/login |
 
-Verify API liveness/readiness and public content:
+The database is `nmh_dev_3uqm` (PostgreSQL 18.7). The dashboard showed it on Free with an expiry date of **January 13, 2027**, checked December 15, 2026. Recheck that date and status in Render before any database operation; Free PostgreSQL is temporary and must not be treated as permanent.
+
+Render's Free-plan documentation lists **750 Free instance hours per workspace per calendar month**, shared by all Free web services. Three continuously running services would need roughly 2,190 hours in a typical month, so all three cannot stay continuously awake within that pool. Free services spin down after 15 minutes without inbound traffic; a cold start can take about a minute. Exhausting the instance-hour allowance suspends Free web services until the next month. Bandwidth and build-pipeline usage are also limited; review the live included-usage dashboard and configure a **$0 workspace spend limit** to avoid paid overages. See [Render Free limitations](https://render.com/docs/free) and [Render pricing](https://render.com/pricing).
+
+The expected service cost is **$0/month only while every resource remains Free and within its allowance**. No paid service, persistent disk, worker, cron job, or external storage is part of this configuration.
+
+### 17.2 Service build and start commands
+
+Use the existing services, root directory and Node runtime. These are the commands the dashboard should contain:
+
+| Service | Build command | Start command |
+|---|---|---|
+| `nmh-api` | `pnpm install --frozen-lockfile && pnpm --filter @nmh/api run build` | `pnpm --filter @nmh/api run start:express` |
+| `nmh-hospital` | `pnpm install --frozen-lockfile && pnpm --filter @nmh/web-hospital run build` | `pnpm --filter @nmh/web-hospital run start` |
+| `nmh-admin` | `pnpm install --frozen-lockfile && pnpm --filter @nmh/portal-admin run build` | `pnpm --filter @nmh/portal-admin run start` |
+
+The API uses Render's `PORT` and binds to `0.0.0.0`. Hospital's `next start` honors `PORT`; Admin's start launcher honors `PORT` and uses `3110` only when it is absent (preserving the local Admin port). Render injects `RENDER=true`; do not set it manually.
+
+### 17.3 Environment settings to review manually
+
+Set these names in each service's **Environment** tab. Copy database and secret values from their approved source; never print them in logs, reports or chat.
+
+| Service | Variable | Required value or purpose |
+|---|---|---|
+| API | `NODE_ENV` | `production` |
+| API | `API_HOST` | `0.0.0.0` (the Render runtime also enforces this binding) |
+| API | `API_PUBLIC_URL` | `https://nmh-api-ymls.onrender.com` |
+| API | `CORS_ORIGINS` | `https://nmh-hospital.onrender.com,https://nmh-admin.onrender.com` |
+| API | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | Runtime connection for the least-privilege `nmh_app` role; alternatively use the existing complete `DB_*` configuration. |
+| API | `JWT_SECRET`, `JWT_REFRESH_SECRET` | Existing independently generated authentication secrets; do not replace them as part of this change. |
+| API | `FIELD_ENCRYPTION_KEY`, `FIELD_ENCRYPTION_KEY_ID` | Existing field-encryption key and its identifier; do not replace them. |
+| API | `LOCAL_STORAGE_PATH` | `./nmh_uploads`; ephemeral on Render Free. |
+| Hospital | `API_PUBLIC_URL` | `https://nmh-api-ymls.onrender.com`; production builds use this public HTTPS URL rather than private routing. |
+| Hospital | `PUBLIC_HOSPITAL_URL` | `https://nmh-hospital.onrender.com`; required for sitemap, robots and canonical metadata. |
+| Hospital | `SESSION_SECRET` | The exact same existing secret as the API where server-side signing is used. Do not invent or expose a new value. |
+| Admin | `API_PUBLIC_URL` | `https://nmh-api-ymls.onrender.com`; production builds use this public HTTPS URL. |
+
+`PORT` is supplied by Render; do not hardcode a production port. The Hospital and Admin applications do not need `API_INTERNAL_URL` on this Free configuration. The code ignores it on Render and fails the build if `API_PUBLIC_URL` is missing, invalid or not public HTTPS.
+
+`PUBLIC_COLLEGE_URL`, `PUBLIC_PATIENT_PORTAL_URL`, `NEXT_PUBLIC_PATIENT_PORTAL_URL` and `PUBLIC_REFERRER_PORTAL_URL` are optional external app destinations. Since those services are not part of this three-service deployment, leave them unset rather than pointing to localhost or a nonexistent Render service. Their dependent links are omitted in the hosted demo; the local `.env.example` defaults remain available for local development.
+
+Do not delete existing `MIGRATION_DATABASE_URL` or `JOBS_DATABASE_URL` settings from Render as part of this configuration change. The Express entry point excludes them from its runtime environment, but remove dashboard variables only after a separate review of every consumer and approval.
+
+### 17.4 Database migration and seed safety
+
+The runtime API uses only the `nmh_app` credentials. `MIGRATION_DATABASE_URL` belongs to the schema-owner migration context; `JOBS_DATABASE_URL` belongs to the jobs role. Do not put either in the API's runtime database fields or use one as a seed credential. Local and hosted database targets must be set and verified separately.
+
+Render Free has no shell or one-off jobs. Do not run `schema.sql` against an initialized database, and do not run `master_seed.sql`, `pnpm db:seed` or `pnpm db:seed:staff` against the hosted database. A separate catalog-only demo seed is prepared at `apps/api/scripts/seed-demo-catalog.ts`; it uses only the approved mock catalog vocabulary and poster content, marks every inserted row as mock, and never reads the existing `apps/api/nmh_uploads` files. It reuses the approved diabetes poster as a mainbar banner and uses repository image fallbacks. The local database currently has zero package items while the SQL source intends 320; the isolated demo seed prepares 40 packages with 8 items each without copying local database rows.
+
+The script has no implicit database URL fallback and does not load `.env` files. It requires `NMH_CATALOG_TARGET=render-free-demo`, `NMH_CATALOG_SEED_DATABASE_URL` (TLS, a `*.render.com` PostgreSQL host, login `nmh_catalog_seed` and database path `nmh_dev_3uqm`) and confirms `current_database() = nmh_dev_3uqm`, `current_user = nmh_catalog_seed`, and the latest Prisma migration. It refuses local/IP hosts and other database names. The seed role must be separately provisioned with only the catalog-table read/insert/update grants needed by this script and read-only access to `_prisma_migrations`; it receives no DDL or delete access. With no arguments, the script performs catalog writes inside one transaction and rolls them back. `--execute` commits the same reviewed data. The separate `--rollback` path previews exact `nmh_demo_*` rows using `NMH_CATALOG_ROLLBACK_DATABASE_URL` (a separately configured `nmh_jobs` connection); `--rollback --confirm-rollback` commits deletion only after assuming `nmh_maintenance`. The rollback path does not fall back to `JOBS_DATABASE_URL`. Neither a seed role nor a rollback credential/grant is created by the script. Production use remains blocked until you review the code and approve provisioning/use of those credentials. No migration or seed has been run.
+
+For any future approved operation, use the local Windows machine with the dedicated hosted credential stored only in the local process environment, run the default dry-run and review its count report first, then obtain approval before `--execute`. After an approved execution, verify public catalog endpoints and the exact database counts. Do not use the local `.env` migration URL as a hosted target or let a production command fall back to local credentials. The catalog seed is not part of any service startup command.
+
+### 17.5 Images and background-dependent features
+
+The API stores local uploads under `apps/api/nmh_uploads`. That behavior remains unchanged on Windows. Render Free has an ephemeral filesystem: new Admin uploads can disappear after sleep, restart, redeploy or instance replacement. Keep repository static images as the fallback; a fallback does not restore an uploaded file. Do not use localhost URLs or Windows file paths in hosted image links.
+
+| Feature | Current local behavior | Render Free demo |
+|---|---|---|
+| Public queue SSE | Exposed by the Express API; polls PostgreSQL while a client is connected. | Available through the Express service, subject to sleeping/restarts and one-instance limits. |
+| Staff alert SSE | Implemented in the separate Fastify route set, not the Express entry point. | Not exposed by the current `start:express` service. |
+| Outbox relay, Redis stream consumers and BullMQ notifications | Worker code exists but is not started by `pnpm dev:local`; it requires separate worker configuration, Redis and the jobs DB role. | Not processed; no Free worker or Redis/BullMQ service is being added. |
+| Scheduled jobs | Worker-side implementation; not started by the three-service local command. | Not scheduled on Render Free. |
+
+No queue or worker has been silently removed or replaced. A bounded PostgreSQL request-driven alternative could be designed for selected demo actions, but none exists now and it would not replace scheduled delivery or cross-instance queue guarantees. Do not treat worker-dependent notifications or scheduled tasks as available in the hosted demo.
+
+### 17.6 Health checks and manual deployment steps
+
+Set Render health-check paths to `/healthz` for the API, `/en` for Hospital and `/admin/login` for Admin. Use these read-only checks after an approved deploy:
 
 ```text
 https://nmh-api-ymls.onrender.com/healthz
 https://nmh-api-ymls.onrender.com/readyz
-https://nmh-api-ymls.onrender.com/v1/health
-https://nmh-api-ymls.onrender.com/v1/public/banners
+https://nmh-api-ymls.onrender.com/openapi.json
 https://nmh-hospital.onrender.com/te
 https://nmh-hospital.onrender.com/en
 https://nmh-admin.onrender.com/admin/login
 ```
 
-Open the Admin login and verify the actual dashboard after signing in; an HTTP 200 login page is not authentication verification. Check browser network/console errors and verify image URLs separately from their JSON API responses.
+`/readyz` verifies a database connection with `SELECT 1`; it does not identify which database is connected. Do not treat readiness as proof of the database target. An HTTP 200 login page is not authentication verification; sign in using an approved account and inspect browser network/console errors. Verify image URLs separately from their JSON API responses.
 
-### 17.5 Render Free limitations
+Only after reviewing the local diff and approving a release: publish the reviewed changes to the `yamuna` deployment branch, select that branch in each existing Render service, and trigger deploys. This work does not change dashboard settings, run migrations/seeds, deploy, commit or push.
 
-Free web services can sleep when idle and cold-start on the next request. The Free PostgreSQL database expires on the date shown in the dashboard and must be backed up/migrated before expiry. Free services have no persistent disk by default: files written to `apps/api/nmh_uploads` may disappear after restart, redeploy or instance replacement. The API now serves mapped repository assets as image fallbacks when known upload files are missing, but that is not durable upload storage and does not restore the original file. Do not treat an upload API success response as proof of long-term persistence.
+### 17.7 Render Free limitations
+
+Free web services sleep when idle and cold-start on the next request. The Free PostgreSQL database expires on the date shown in the dashboard and must be backed up/migrated before expiry. Free services have no persistent disk: files written to `apps/api/nmh_uploads` may disappear after restart, redeploy or instance replacement. The API serves mapped repository assets as fallbacks when known upload files are missing, but that is not durable storage and does not restore the original file. Do not treat an upload API success response as proof of long-term persistence.

@@ -28,7 +28,7 @@ const ics = (r: BookingResult) => {
 };
 
 /** Full booking page: the stepper, then the confirmation with reference, QR, calendar and WhatsApp (5.6). */
-export function BookPageClient({ initial, portalHref }: { initial: { departmentId?: string; doctorId?: string }; portalHref: string }) {
+export function BookPageClient({ initial, portalHref }: { initial: { departmentId?: string; doctorId?: string }; portalHref: string | null }) {
   const t = useTranslations("book");
   const locale = useLocale();
   const [done, setDone] = useState<BookingResult | null>(null);
@@ -90,12 +90,14 @@ export function BookPageClient({ initial, portalHref }: { initial: { departmentI
                 {t("another")}
               </button>
             </div>
-            <p className="text-small text-muted-foreground">
-              {t("manage")}{" "}
-              <a href={portalHref} className="font-semibold text-navy underline underline-offset-4">
-                {t("manageLink")}
-              </a>
-            </p>
+            {portalHref ? (
+              <p className="text-small text-muted-foreground">
+                {t("manage")}{" "}
+                <a href={portalHref} className="font-semibold text-navy underline underline-offset-4">
+                  {t("manageLink")}
+                </a>
+              </p>
+            ) : null}
           </div>
         </div>
       ) : null}

@@ -7,7 +7,7 @@
     "dev": "next dev -p 3110",
     "dev:local": "pnpm run dev",
     "build": "next build",
-    "start": "next start -p 3110",
+    "start": "node scripts/start.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "e2e": "playwright test"

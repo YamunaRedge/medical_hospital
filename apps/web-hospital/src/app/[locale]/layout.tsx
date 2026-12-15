@@ -5,6 +5,7 @@ import { hasLocale } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { Shell } from "@/components/shell/shell";
 import { routing } from "@/i18n/routing";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 import "../globals.css";
 
 // Only the weights the design uses (10.4 performance budget: fonts were the largest download).
@@ -14,7 +15,7 @@ import "../globals.css";
 const roboto = Roboto({ subsets: ["latin"], weight: ["400", "700"], style: ["normal", "italic"], display: "swap", variable: "--font-latin", preload: false });
 const telugu = Noto_Sans_Telugu({ subsets: ["telugu"], weight: ["400", "700"], display: "swap", variable: "--font-telugu", preload: false });
 
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -42,7 +43,7 @@ export default async function LocaleLayout({ children, params }: { children: Rea
   // parts that translate (booking, queue, ambulance) get their own provider (IntlScope), so the
   // i18n runtime stays out of the home page's first-load JS (10.4).
   return (
-    <html lang={locale} className={`${roboto.variable} ${telugu.variable}`}>
+    <html lang={locale} className={`${roboto.variable} ${telugu.variable} no-scrollbar`}>
       <body>
         <Shell locale={locale}>{children}</Shell>
       </body>

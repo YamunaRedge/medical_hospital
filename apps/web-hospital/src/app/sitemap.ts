@@ -1,9 +1,10 @@
 import type { MetadataRoute } from "next";
 import { get } from "@/lib/api";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 import { CAREERS_LIVE, NOINDEX, STATIC_ROUTES } from "@/lib/routes";
 
 export const revalidate = 3600;
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 type Row = { slug: string; updatedAt?: string };
 const entry = (path: string, lastModified?: string, priority = 0.6): MetadataRoute.Sitemap[number] => ({

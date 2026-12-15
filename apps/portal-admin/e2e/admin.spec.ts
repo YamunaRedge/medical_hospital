@@ -14,6 +14,31 @@ const axe = async (page: Page) => {
 };
 
 test.describe("signed out", () => {
+  test("document scrolling remains available while its scrollbar is hidden", async ({ page }) => {
+    await page.setViewportSize({ width: 743, height: 504 });
+    await page.goto("/admin/login");
+    const metrics = await page.evaluate(() => {
+      const scroller = document.scrollingElement as HTMLElement;
+      const style = getComputedStyle(scroller);
+      return {
+        tag: scroller.tagName,
+        className: scroller.className,
+        scrollHeight: scroller.scrollHeight,
+        clientHeight: scroller.clientHeight,
+        scrollbarWidth: style.scrollbarWidth,
+        webkitScrollbarDisplay: getComputedStyle(scroller, "::-webkit-scrollbar").display,
+      };
+    });
+    expect(metrics.tag).toBe("HTML");
+    expect(metrics.className).toContain("no-scrollbar");
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.scrollbarWidth).toBe("none");
+    expect(metrics.webkitScrollbarDisplay).toBe("none");
+    await page.mouse.move(350, 350);
+    await page.mouse.wheel(0, 240);
+    await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollTop)).toBeGreaterThan(0);
+  });
+
   test("a protected page sends you to the login, which keeps where you were going", async ({ page }) => {
     await page.goto("/admin/system/audit");
     await expect(page).toHaveURL(/\/admin\/login\?next=%2Fsystem%2Faudit/);
@@ -39,6 +64,98 @@ test.describe("signed out", () => {
       await page.screenshot({ path: `${SHOTS}/login-${width}.png`, fullPage: true });
     });
   }
+});
+
+test("admin desktop sidebar scrolls independently without showing nested scrollbars", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.route("**/v1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/v1/auth/me") {
+      await route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          userId: "00000000-0000-4000-8000-000000000001",
+          displayName: "Scrollbar Test",
+          portal: "portal_admin",
+          roles: ["super_admin"],
+          permissions: [
+            "appointment.read", "bill.read", "lab.sample.collect", "labreport.read", "callback.read",
+            "ambulance.read", "feedback.read", "content.read", "content.edit", "catalog.edit",
+            "user.read", "audit.read", "setting.read",
+          ],
+          preferredLocale: "en",
+          patientId: null,
+          totpEnabled: true,
+          sessionId: "00000000-0000-4000-8000-000000000002",
+        }),
+      });
+      return;
+    }
+    await route.fulfill({ contentType: "application/json", body: "{}" });
+  });
+  await page.goto("/admin");
+  const rail = page.getByTestId("sidebar");
+  const nav = rail.getByRole("navigation", { name: "Admin sections" });
+  await expect(rail).toBeVisible();
+  const railStyle = await rail.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { overflowY: style.overflowY, flexDirection: style.flexDirection, height: style.height };
+  });
+  expect(railStyle).toEqual({ overflowY: "hidden", flexDirection: "column", height: "744px" });
+  const navMetrics = await nav.evaluate((el) => ({
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+    overflowY: getComputedStyle(el).overflowY,
+    scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+    webkitScrollbarDisplay: getComputedStyle(el, "::-webkit-scrollbar").display,
+  }));
+  expect(navMetrics).toMatchObject({ overflowY: "auto", scrollbarWidth: "none", webkitScrollbarDisplay: "none" });
+  expect(navMetrics.scrollHeight).toBeGreaterThan(navMetrics.clientHeight);
+
+  await page.mouse.move(160, 400);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  const lastLink = nav.getByRole("link").last();
+  await lastLink.scrollIntoViewIfNeeded();
+  await expect(lastLink).toBeInViewport();
+
+  const rootMetrics = await page.evaluate(() => {
+    const scroller = document.scrollingElement as HTMLElement;
+    return {
+      className: scroller.className,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      scrollbarWidth: getComputedStyle(scroller).scrollbarWidth,
+      webkitScrollbarDisplay: getComputedStyle(scroller, "::-webkit-scrollbar").display,
+    };
+  });
+  expect(rootMetrics.className).toContain("no-scrollbar");
+  expect(rootMetrics.scrollHeight).toBeGreaterThan(rootMetrics.clientHeight);
+  expect(rootMetrics.scrollbarWidth).toBe("none");
+  expect(rootMetrics.webkitScrollbarDisplay).toBe("none");
+  await page.mouse.move(900, 700);
+  await page.mouse.wheel(0, 240);
+  await expect.poll(() => page.evaluate(() => document.scrollingElement!.scrollTop)).toBeGreaterThan(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await expect(page.getByTestId("sidebar")).toBeHidden();
+  await page.getByTestId("menu-button").click();
+  const drawer = page.getByTestId("mobile-drawer");
+  await expect(drawer).toBeVisible();
+  const drawerNav = drawer.getByRole("navigation", { name: "Admin sections" });
+  expect(await drawer.evaluate((el) => getComputedStyle(el).overflowY)).toBe("hidden");
+  const drawerNavMetrics = await drawerNav.evaluate((el) => ({
+    scrollHeight: el.scrollHeight,
+    clientHeight: el.clientHeight,
+    overflowY: getComputedStyle(el).overflowY,
+    scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+  }));
+  expect(drawerNavMetrics).toMatchObject({ overflowY: "auto", scrollbarWidth: "none" });
+  expect(drawerNavMetrics.scrollHeight).toBeGreaterThan(drawerNavMetrics.clientHeight);
+  const drawerLastLink = drawerNav.getByRole("link").last();
+  await drawerLastLink.scrollIntoViewIfNeeded();
+  await expect(drawerLastLink).toBeInViewport();
 });
 
 test.describe("super admin", () => {
@@ -105,11 +222,23 @@ test.describe("super admin", () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openAdmin(page, "/admin");
     const rail = page.getByTestId("sidebar");
+    const nav = rail.getByRole("navigation", { name: "Admin sections" });
+    const railStyle = await rail.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { overflowY: style.overflowY, flexDirection: style.flexDirection };
+    });
+    expect(railStyle).toEqual({ overflowY: "hidden", flexDirection: "column" });
+    const scrollStyle = await nav.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { overflowY: style.overflowY, scrollbarWidth: style.scrollbarWidth, webkitScrollbarDisplay: getComputedStyle(el, "::-webkit-scrollbar").display };
+    });
+    expect(scrollStyle).toEqual({ overflowY: "auto", scrollbarWidth: "none", webkitScrollbarDisplay: "none" });
     await rail.getByRole("link", { name: "Overview", exact: true }).focus();
     await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("link", { name: /^Appointments/ })).toBeFocused();
     await page.keyboard.press("End");
     await expect(rail.getByRole("link", { name: "Settings" })).toBeFocused();
+    expect(await nav.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await page.keyboard.press("ArrowUp");
     await expect(rail.getByRole("link", { name: "Audit log" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -205,6 +334,17 @@ test.describe("mobile 390px (super admin)", () => {
     const drawer = page.getByTestId("mobile-drawer");
     await expect(drawer).toBeVisible();
     await expect(drawer.getByRole("link", { name: "Audit log" })).toBeVisible();
+    const drawerOverflow = await drawer.evaluate((el) => getComputedStyle(el).overflowY);
+    const nav = drawer.getByRole("navigation", { name: "Admin sections" });
+    const navOverflow = await nav.evaluate((el) => ({
+      overflowY: getComputedStyle(el).overflowY,
+      scrollbarWidth: getComputedStyle(el).scrollbarWidth,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(drawerOverflow).toBe("hidden");
+    expect(navOverflow).toMatchObject({ overflowY: "auto", scrollbarWidth: "none" });
+    expect(navOverflow.scrollHeight).toBeGreaterThan(navOverflow.clientHeight);
     // Wait for the slide-in to finish (the drawer sits 12 px from the edge when open).
     await expect.poll(async () => Math.round((await drawer.boundingBox())!.x)).toBe(12);
     await page.screenshot({ path: `${SHOTS}/drawer-390.png` });

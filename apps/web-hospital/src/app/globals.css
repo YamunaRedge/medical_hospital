@@ -59,9 +59,30 @@
 .duotone { filter: grayscale(1) contrast(1.05); mix-blend-mode: multiply; }
 .duotone-wrap { background: linear-gradient(135deg, var(--color-navy), var(--color-sky)); }
 
-/* Horizontal chip scroller without a visible scrollbar. */
-.no-scrollbar { scrollbar-width: none; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
+/* Scrollable surfaces keep scrolling while hiding their scrollbar. */
+.no-scrollbar {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+  -webkit-overflow-scrolling: touch;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+.quick-action-rail {
+  max-height: calc(100dvh - 120px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.quick-action-rail > a { flex: none; }
+@media (max-height: 768px) {
+  .quick-action-rail { gap: 0.5rem; }
+  .quick-action-rail > a { width: 2.5rem; height: 2.5rem; }
+}
 
 /* Insurer logo marquee: two copies of the row slide left forever; pauses on hover or focus.
    With reduced motion the row does not move and wraps instead (the copy is hidden). */

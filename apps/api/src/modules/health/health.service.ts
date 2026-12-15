@@ -1,4 +1,4 @@
-import type { DatabaseConnection } from "../../database/connection.ts";
+import { safeDatabaseErrorCode, type DatabaseConnection } from "../../database/connection.ts";
 
 export interface HealthStatus {
   status: "ok" | "ready" | "not_ready";
@@ -35,7 +35,7 @@ export class HealthService {
         await this.db.query("SELECT 1");
         database = { ok: true, latencyMs: Date.now() - started };
       } catch (error) {
-        database = { ok: false, latencyMs: Date.now() - started, error: error instanceof Error ? error.name : "Database check failed" };
+        database = { ok: false, latencyMs: Date.now() - started, error: safeDatabaseErrorCode(error) };
       }
     }
     const redis = { ok: false, latencyMs: 0, error: "Redis is not part of Express foundation" };

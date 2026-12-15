@@ -7,10 +7,11 @@ import { Band, Disclaimer, NextStep, PageHead, Panel, Updated } from "@/componen
 import { stamp, tel } from "@/lib/format";
 import { headOf, sectionsOf, type InfoPageData, type Section } from "@/lib/pages";
 import { contactOf } from "@/lib/site";
+import { hospitalSiteUrl } from "@/lib/deployment-urls";
 
 export type Crumb = { label: string; href?: string };
 
-const SITE = process.env.PUBLIC_HOSPITAL_URL ?? "http://localhost:3000";
+const SITE = hospitalSiteUrl();
 
 /** BreadcrumbList JSON-LD for a page (11). */
 export function breadcrumbLd(crumbs: Crumb[], locale: string, path: string) {

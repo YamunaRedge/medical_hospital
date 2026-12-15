@@ -2,12 +2,13 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
+import { apiBaseUrl } from "./src/lib/deployment-urls.ts";
 
 // One .env for the monorepo (root), like the API and the scripts.
 const rootEnv = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
-const api = process.env.API_INTERNAL_URL ?? process.env.API_PUBLIC_URL ?? "http://localhost:4000";
+const api = apiBaseUrl();
 
 const config: NextConfig = {
   // NEXT_DIST_DIR lets a new build go to a side folder while the running site keeps serving .next.

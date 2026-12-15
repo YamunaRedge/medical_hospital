@@ -2,11 +2,12 @@ import "server-only";
 import { getTranslations } from "next-intl/server";
 import type { MegaPanel, NavItem, NavLink } from "@nmh/ui/shell/types";
 import { get } from "./api";
+import { optionalPublicUrl } from "./deployment-urls";
 import { lt, tx } from "./format";
 import type { Department, Doctor, Settings } from "./types";
 
-const COLLEGE = process.env.PUBLIC_COLLEGE_URL ?? "http://localhost:3001";
-const PATIENT_PORTAL = process.env.PUBLIC_PATIENT_PORTAL_URL ?? "http://localhost:3101";
+const COLLEGE = optionalPublicUrl(process.env.PUBLIC_COLLEGE_URL, "PUBLIC_COLLEGE_URL", "http://localhost:3001");
+const PATIENT_PORTAL = optionalPublicUrl(process.env.PUBLIC_PATIENT_PORTAL_URL, "PUBLIC_PATIENT_PORTAL_URL", "http://localhost:3101");
 /**
  * The patient portal is Phase 2 (owner, 2026-11-16): until it exists the header shows no "Patient login"
  * (it would open a dead page). Turn this on when the portal is running.
@@ -151,7 +152,13 @@ export async function siteNav(locale: string) {
       ],
     },
   ];
-  return { nav, groups, allPages: [{ title: t("home"), links: [{ label: t("home"), href: h("") }] }, ...groups], collegeHref: COLLEGE, loginHref: PATIENT_PORTAL_LIVE ? PATIENT_PORTAL : null };
+  return {
+    nav,
+    groups,
+    allPages: [{ title: t("home"), links: [{ label: t("home"), href: h("") }] }, ...groups],
+    collegeHref: COLLEGE,
+    loginHref: PATIENT_PORTAL_LIVE ? PATIENT_PORTAL : null,
+  };
 }
 
 export { lt };

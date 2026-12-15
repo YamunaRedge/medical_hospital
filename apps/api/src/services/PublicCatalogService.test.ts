@@ -16,6 +16,21 @@ describe("PublicCatalogService", () => {
     await expect(service.doctors()).resolves.toEqual({ items: [] });
   });
 
+  it("uses the mapped repository image when a published gallery item has no available media", async () => {
+    const db = {
+      query: vi.fn().mockResolvedValue({
+        rows: [{ id: "hero-1", category: "hero", media: null, mediaId: "missing-media", mock: true, status: "published" }],
+      }),
+    } as unknown as DatabaseConnection;
+
+    const result = await new PublicCatalogRepository(db, "/assets").gallery("hospital", "hero");
+
+    expect(result.items[0]?.media).toMatchObject({
+      url: "/assets/photos/building-front.webp",
+      altEn: "Hospital building",
+    });
+  });
+
   it("passes a department slug to the parameterized doctors query", async () => {
     const db = { query: vi.fn().mockResolvedValue({ rows: [] }) } as unknown as DatabaseConnection;
     const service = new PublicCatalogService(new PublicCatalogRepository(db));

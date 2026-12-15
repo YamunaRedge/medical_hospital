@@ -34,12 +34,63 @@ export interface ExpressAppOptions {
 export function createExpressApp(options: ExpressAppOptions): Express {
   const app = express();
   const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-  const uploadRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "nmh_uploads");
+  const uploadRoot = path.resolve(options.env.LOCAL_STORAGE_PATH);
+  const uploadFallbacks: Record<string, string[]> = {
+    mainbar: [
+      "photos/building-front.webp",
+      "photos/web/patient-5.webp",
+      "photos/web/operation-theatre-team.webp",
+      "photos/web/patient-4.webp",
+      "photos/web/ward-beds.webp",
+      "photos/web/patient-3.webp",
+    ],
+    "popup-posters": [
+      "photos/web/stethoscope.webp",
+      "photos/web/patient-2.webp",
+      "photos/web/patient-5.webp",
+      "photos/web/x-ray-hand.webp",
+      "photos/web/patient-1.webp",
+    ],
+    homepage: ["photos/building-front.webp"],
+    departments: ["photos/web/waiting-area.webp"],
+    doctors: ["demo/doctor-1.svg"],
+    services: ["demo/svc-diagnostics.svg"],
+    gallery: ["photos/web/waiting-area.webp"],
+    media: ["photos/web/waiting-area.webp"],
+  };
+  const sendUploadFallback = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      next();
+      return;
+    }
+
+    const segments = req.path.split("/").filter(Boolean);
+    const folderIndex = segments.findIndex((segment) => Object.hasOwn(uploadFallbacks, segment));
+    if (folderIndex < 0) {
+      next();
+      return;
+    }
+
+    const choices = uploadFallbacks[segments[folderIndex]!]!;
+    const key = segments.slice(folderIndex + 1).join("/");
+    const hash = [...key].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+    const assetPath = path.join(repoRoot, "assets", choices[hash % choices.length]!);
+    res.sendFile(assetPath, (error) => {
+      if (error) next(error);
+    });
+  };
   app.use("/nmh_uploads", express.static(uploadRoot, {
-    fallthrough: false,
+    fallthrough: true,
     index: false,
     dotfiles: "deny",
   }));
+  app.use("/nmh_uploads", sendUploadFallback);
+  app.use("/assets/nmh-public", express.static(uploadRoot, {
+    fallthrough: true,
+    index: false,
+    dotfiles: "deny",
+  }));
+  app.use("/assets/nmh-public", sendUploadFallback);
   app.use("/assets/photos", express.static(path.join(repoRoot, "assets", "photos"), {
     fallthrough: false,
     index: false,

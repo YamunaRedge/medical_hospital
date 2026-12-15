@@ -93,6 +93,31 @@ export class PublicCatalogRepository extends BaseRepository {
     };
   }
 
+  private galleryFallback(category: string): unknown {
+    if (!this.mediaBaseUrl) return null;
+    const base = this.mediaBaseUrl.replace(/\/$/, "");
+    const assets: Record<string, { path: string; altTe: string; altEn: string; width: number; height: number }> = {
+      hero: { path: "photos/building-front.webp", altTe: "ఆసుపత్రి భవనం", altEn: "Hospital building", width: 3840, height: 2880 },
+      emergency: { path: "photos/web/emergency-entrance.webp", altTe: "అత్యవసర ప్రవేశం", altEn: "Emergency entrance", width: 670, height: 394 },
+      patient: { path: "photos/web/patient-1.webp", altTe: "రోగి", altEn: "Patient", width: 612, height: 408 },
+      equipment: { path: "photos/web/operation-theatre-team.webp", altTe: "ఆపరేషన్ థియేటర్ బృందం", altEn: "Operation theatre team", width: 2400, height: 1600 },
+      wards: { path: "photos/web/ward-beds.webp", altTe: "జనరల్ వార్డు", altEn: "General ward", width: 2400, height: 1501 },
+      campus: { path: "photos/web/waiting-area.webp", altTe: "వేచి ఉండే ప్రదేశం", altEn: "Waiting area", width: 1601, height: 2400 },
+      camps: { path: "photos/dental-camp-mobile-unit.jpg", altTe: "దంత శిబిరం", altEn: "Dental camp", width: 1200, height: 675 },
+      "tour-icu": { path: "photos/web/ward-beds.webp", altTe: "ఆసుపత్రి వార్డు", altEn: "Hospital ward", width: 1200, height: 800 },
+    };
+    const asset = assets[category] ?? assets.campus!;
+    return {
+      url: `${base}/${asset.path}`,
+      altTe: asset.altTe,
+      altEn: asset.altEn,
+      width: asset.width,
+      height: asset.height,
+      focalX: 0.5,
+      focalY: 0.5,
+    };
+  }
+
   async departments(): Promise<{ items: PublicDepartment[] }> {
     const result = await this.db.query<
       Record<string, unknown> & {
@@ -470,7 +495,7 @@ export class PublicCatalogRepository extends BaseRepository {
     const items = result.rows.map((row) => {
       const media = row.media as MediaRow | null;
       const { media: _media, mock: _mock, status: _status, mediaId: _mediaId, ...item } = row;
-      return { ...item, media: this.media(media) };
+      return { ...item, media: this.media(media) ?? this.galleryFallback(String(item.category ?? "")) };
     });
     if (items.length === 0 && this.mediaBaseUrl) {
       const base = this.mediaBaseUrl.replace(/\/$/, "");

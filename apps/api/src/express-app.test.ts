@@ -1,6 +1,9 @@
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHmac } from "node:crypto";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readExpressEnv } from "./config/env.ts";
@@ -13,8 +16,8 @@ afterEach(async () => {
   server = null;
 });
 
-async function start() {
-  const env = readExpressEnv({ NODE_ENV: "test", CORS_ORIGINS: "http://localhost:3000" });
+async function start(overrides: NodeJS.ProcessEnv = {}) {
+  const env = readExpressEnv({ NODE_ENV: "test", CORS_ORIGINS: "http://localhost:3000", ...overrides });
   const db = new PgConnection(null);
   const app = createExpressApp({ env, db, log: pino({ enabled: false }) });
   server = app.listen(0, "127.0.0.1");
@@ -42,6 +45,39 @@ describe("Express foundation", () => {
     expect(response.status).toBe(200);
     const body = await response.json() as Record<string, unknown>;
     expect(body.status).toBe("ok");
+  });
+
+  it("serves local uploads from the configured storage root at both media URLs", async () => {
+    const storageRoot = await mkdtemp(path.join(os.tmpdir(), "nmh-upload-test-"));
+    try {
+      await mkdir(path.join(storageRoot, "mainbar"), { recursive: true });
+      await writeFile(path.join(storageRoot, "mainbar", "banner.jpg"), Buffer.from("banner"));
+      const base = await start({ LOCAL_STORAGE_PATH: storageRoot });
+
+      for (const route of ["/nmh_uploads/mainbar/banner.jpg", "/assets/nmh-public/mainbar/banner.jpg"]) {
+        const response = await fetch(`${base}${route}`);
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("banner");
+      }
+    } finally {
+      await rm(storageRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("serves repository image fallbacks when uploaded banner or poster files are missing", async () => {
+    const base = await start();
+    const urls = [
+      `${base}/nmh_uploads/mainbar/missing-banner.jpg`,
+      `${base}/nmh_uploads/popup-posters/missing-poster.png`,
+      `${base}/assets/nmh-public/nmh-public/mainbar/missing-banner.jpg`,
+    ];
+
+    for (const url of urls) {
+      const response = await fetch(url);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toMatch(/^image\/(?:webp|svg\+xml)/);
+      expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    }
   });
 
   it("reports readiness not ready when database is not configured", async () => {

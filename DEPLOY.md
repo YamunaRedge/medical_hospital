@@ -10,6 +10,18 @@ branch `yamuna`.
 | `nmh-hospital` | <https://nmh-hospital.onrender.com> |
 | `nmh-admin` | <https://nmh-admin.onrender.com/admin/login> |
 
+For the Hospital service, set `API_PUBLIC_URL` to
+`https://nmh-api-ymls.onrender.com`. The similarly named
+`nmh-api-uggx.onrender.com` hostname is not assigned to the current API service
+and returns 404. Render provides `RENDER=true` during builds, so also set
+`PUBLIC_HOSPITAL_URL=https://nmh-hospital.onrender.com`; the Hospital build
+requires this canonical URL.
+
+The Express API uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and
+`DB_PASSWORD` when the individual database fields are complete. Keep these
+values matched to the `nmh_app` database role. `MIGRATION_DATABASE_URL` is not
+used as the API runtime connection.
+
 ## 1. Prepare and verify the source
 
 1. Make code changes locally. Prefer a clean clone of the exact repository and

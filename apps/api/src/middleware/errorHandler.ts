@@ -2,6 +2,12 @@ import type { NextFunction, Request, Response } from "express";
 import type { ErrorCode } from "@nmh/contracts";
 import { ApiError } from "../utils/ApiError.ts";
 
+function sanitizeErrorMessage(message: string): string {
+  return message
+    .replace(/(\bpassword\s*(?:=|:)\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, "$1[REDACTED]")
+    .replace(/(postgres(?:ql)?:\/\/[^:\s/@]+:)[^@\s/]+(@)/gi, "$1[REDACTED]$2");
+}
+
 export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     code: "not_found",
@@ -46,7 +52,7 @@ export function errorHandler(error: unknown, req: Request, res: Response, _next:
       requestId: req.requestId,
       errorName: error.name,
       errorCode: "code" in error ? String(error.code) : undefined,
-      errorMessage: error.message.replace(/password[^\\n]*/gi, "password=REDACTED"),
+      errorMessage: sanitizeErrorMessage(error.message),
     });
   }
 

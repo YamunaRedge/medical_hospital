@@ -28,6 +28,7 @@ const config: NextConfig = {
     remotePatterns: [],
     formats: ["image/avif", "image/webp"],
     qualities: [75, 95],
+    unoptimized: process.env.RENDER === "true",
     // The drawn placeholders are SVG; they are served as images only (sandboxed by this CSP).
     dangerouslyAllowSVG: true,
     contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",

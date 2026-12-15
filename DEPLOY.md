@@ -16,6 +16,8 @@ For the Hospital service, set `API_PUBLIC_URL` to
 and returns 404. Render provides `RENDER=true` during builds, so also set
 `PUBLIC_HOSPITAL_URL=https://nmh-hospital.onrender.com`; the Hospital build
 requires this canonical URL.
+On Render, Hospital images are served through the API rewrite without server-side
+Next.js optimization, avoiding CPU-intensive transformations on the Free instance.
 
 The Express API uses `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and
 `DB_PASSWORD` when the individual database fields are complete. Keep these
